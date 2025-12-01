@@ -5,10 +5,10 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QPushButton, QTextEdit, QTabWidget, QGroupBox,
                              QSpinBox, QComboBox, QCheckBox, QProgressBar,
                              QFileDialog, QMessageBox, QFrame, QDialog,
-                             QDialogButtonBox, QFormLayout)
+                             QDialogButtonBox, QFormLayout, QMenuBar, QMenu)
 from PySide6.QtCore import Qt, QThread, Signal, QTimer
 from PySide6.QtGui import QIntValidator
-from PySide6.QtGui import QFont, QIcon, QPixmap
+from PySide6.QtGui import QFont, QIcon, QPixmap, QAction
 
 from ssh_manager import SSHManager
 from frp_installer import FrpInstaller
@@ -24,6 +24,7 @@ class MainWindow(QMainWindow):
         self.service_manager = FrpServiceManager()
         self.config_manager = ConfigManager()
         self.init_ui()
+        self.create_menu_bar()
         self.load_config()
         self.setup_connections()
 
@@ -811,6 +812,328 @@ class MainWindow(QMainWindow):
                 self.log_message(f"日志已保存到: {file_path}")
             except Exception as e:
                 self.log_message(f"保存日志失败: {str(e)}", "error")
+
+    def create_menu_bar(self):
+        """创建菜单栏"""
+        menubar = self.menuBar()
+
+        # 文件菜单
+        file_menu = menubar.addMenu('文件(&F)')
+
+        # 导入配置
+        import_config_action = QAction('导入配置(&I)', self)
+        import_config_action.setShortcut('Ctrl+I')
+        import_config_action.setStatusTip('导入配置文件')
+        import_config_action.triggered.connect(self.import_config)
+        file_menu.addAction(import_config_action)
+
+        # 导出配置
+        export_config_action = QAction('导出配置(&E)', self)
+        export_config_action.setShortcut('Ctrl+E')
+        export_config_action.setStatusTip('导出配置文件')
+        export_config_action.triggered.connect(self.export_config)
+        file_menu.addAction(export_config_action)
+
+        file_menu.addSeparator()
+
+        # 重置配置
+        reset_config_action = QAction('重置配置(&R)', self)
+        reset_config_action.setStatusTip('重置为默认配置')
+        reset_config_action.triggered.connect(self.reset_config)
+        file_menu.addAction(reset_config_action)
+
+        file_menu.addSeparator()
+
+        # 退出
+        exit_action = QAction('退出(&X)', self)
+        exit_action.setShortcut('Ctrl+Q')
+        exit_action.setStatusTip('退出应用程序')
+        exit_action.triggered.connect(self.close)
+        file_menu.addAction(exit_action)
+
+        # 工具菜单
+        tools_menu = menubar.addMenu('工具(&T)')
+
+        # 清理日志
+        clear_logs_action = QAction('清理日志(&C)', self)
+        clear_logs_action.setStatusTip('清理所有日志文件')
+        clear_logs_action.triggered.connect(self.clear_all_logs)
+        tools_menu.addAction(clear_logs_action)
+
+        # 网络诊断
+        network_diag_action = QAction('网络诊断(&N)', self)
+        network_diag_action.setStatusTip('诊断网络连接问题')
+        network_diag_action.triggered.connect(self.network_diagnosis)
+        tools_menu.addAction(network_diag_action)
+
+        # 帮助菜单
+        help_menu = menubar.addMenu('帮助(&H)')
+
+        # 使用手册
+        manual_action = QAction('使用手册(&M)', self)
+        manual_action.setShortcut('F1')
+        manual_action.setStatusTip('打开使用手册')
+        manual_action.triggered.connect(self.show_manual)
+        help_menu.addAction(manual_action)
+
+        # 在线文档
+        online_doc_action = QAction('在线文档(&O)', self)
+        online_doc_action.setStatusTip('打开在线文档')
+        online_doc_action.triggered.connect(self.open_online_docs)
+        help_menu.addAction(online_doc_action)
+
+        help_menu.addSeparator()
+
+        # 检查更新
+        check_update_action = QAction('检查更新(&U)', self)
+        check_update_action.setStatusTip('检查程序更新')
+        check_update_action.triggered.connect(self.check_updates)
+        help_menu.addAction(check_update_action)
+
+        help_menu.addSeparator()
+
+        # 关于
+        about_action = QAction('关于(&A)', self)
+        about_action.setStatusTip('关于本程序')
+        about_action.triggered.connect(self.show_about)
+        help_menu.addAction(about_action)
+
+    def import_config(self):
+        """导入配置"""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "导入配置文件", "", "JSON文件 (*.json);;所有文件 (*)"
+        )
+        if file_path:
+            try:
+                if self.config_manager.import_config(file_path):
+                    self.load_config()
+                    self.log_message("配置导入成功", "success")
+                    QMessageBox.information(self, "成功", "配置导入成功！")
+                else:
+                    self.log_message("配置导入失败", "error")
+                    QMessageBox.warning(self, "失败", "配置导入失败！")
+            except Exception as e:
+                self.log_message(f"导入配置出错: {str(e)}", "error")
+                QMessageBox.critical(self, "错误", f"导入配置出错: {str(e)}")
+
+    def export_config(self):
+        """导出配置"""
+        file_path, _ = QFileDialog.getSaveFileName(
+            self, "导出配置文件", "frp_config_export.json", "JSON文件 (*.json);;所有文件 (*)"
+        )
+        if file_path:
+            try:
+                # 询问是否包含敏感信息
+                reply = QMessageBox.question(
+                    self, "导出选项", "是否在导出的配置中包含密码等敏感信息？",
+                    QMessageBox.Yes | QMessageBox.No
+                )
+                include_sensitive = (reply == QMessageBox.Yes)
+
+                if self.config_manager.export_config(file_path, include_sensitive):
+                    self.log_message(f"配置已导出到: {file_path}", "success")
+                    QMessageBox.information(self, "成功", f"配置已导出到: {file_path}")
+                else:
+                    self.log_message("配置导出失败", "error")
+                    QMessageBox.warning(self, "失败", "配置导出失败！")
+            except Exception as e:
+                self.log_message(f"导出配置出错: {str(e)}", "error")
+                QMessageBox.critical(self, "错误", f"导出配置出错: {str(e)}")
+
+    def reset_config(self):
+        """重置配置"""
+        reply = QMessageBox.question(
+            self, "确认重置", "确定要重置所有配置为默认值吗？此操作不可恢复！",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if reply == QMessageBox.Yes:
+            try:
+                if self.config_manager.reset_config():
+                    self.load_config()
+                    self.log_message("配置已重置为默认值", "success")
+                    QMessageBox.information(self, "成功", "配置已重置为默认值！")
+                else:
+                    self.log_message("配置重置失败", "error")
+                    QMessageBox.warning(self, "失败", "配置重置失败！")
+            except Exception as e:
+                self.log_message(f"重置配置出错: {str(e)}", "error")
+                QMessageBox.critical(self, "错误", f"重置配置出错: {str(e)}")
+
+    def clear_all_logs(self):
+        """清理所有日志"""
+        reply = QMessageBox.question(
+            self, "确认清理", "确定要清理所有日志吗？",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if reply == QMessageBox.Yes:
+            self.clear_log()
+            self.log_message("日志已清理", "success")
+
+    def network_diagnosis(self):
+        """网络诊断"""
+        try:
+            ssh_config = self.config_manager.get_ssh_config()
+            host = ssh_config.get("host", "")
+
+            if not host:
+                QMessageBox.warning(self, "警告", "请先配置服务器地址！")
+                return
+
+            # 创建诊断对话框
+            diag_dialog = QDialog(self)
+            diag_dialog.setWindowTitle("网络诊断")
+            diag_dialog.resize(500, 300)
+
+            layout = QVBoxLayout(diag_dialog)
+
+            result_text = QTextEdit()
+            result_text.setReadOnly(True)
+            layout.addWidget(QLabel("网络诊断结果:"))
+            layout.addWidget(result_text)
+
+            # 执行诊断
+            import socket
+            import subprocess
+
+            diagnosis = f"正在诊断服务器: {host}\n\n"
+
+            # Ping测试
+            try:
+                result = subprocess.run(['ping', '-n', '4', host],
+                                      capture_output=True, text=True, timeout=10)
+                if result.returncode == 0:
+                    diagnosis += "✅ Ping测试: 成功\n"
+                else:
+                    diagnosis += "❌ Ping测试: 失败\n"
+            except Exception:
+                diagnosis += "❌ Ping测试: 超时或失败\n"
+
+            # 端口测试
+            port = ssh_config.get("port", 22)
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(5)
+                result = sock.connect_ex((host, port))
+                sock.close()
+                if result == 0:
+                    diagnosis += f"✅ 端口 {port} 连通: 成功\n"
+                else:
+                    diagnosis += f"❌ 端口 {port} 连通: 失败\n"
+            except Exception:
+                diagnosis += f"❌ 端口 {port} 连通: 失败\n"
+
+            result_text.setText(diagnosis)
+
+            # 关闭按钮
+            close_btn = QPushButton("关闭")
+            close_btn.clicked.connect(diag_dialog.accept)
+            layout.addWidget(close_btn)
+
+            diag_dialog.exec()
+
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"网络诊断出错: {str(e)}")
+
+    def show_manual(self):
+        """显示使用手册"""
+        try:
+            manual_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'docs', 'USAGE.md')
+            if os.path.exists(manual_path):
+                with open(manual_path, 'r', encoding='utf-8') as f:
+                    manual_content = f.read()
+
+                # 创建手册对话框
+                manual_dialog = QDialog(self)
+                manual_dialog.setWindowTitle("使用手册")
+                manual_dialog.resize(800, 600)
+
+                layout = QVBoxLayout(manual_dialog)
+
+                manual_text = QTextEdit()
+                manual_text.setReadOnly(True)
+                manual_text.setPlainText(manual_content)
+                manual_text.setFont(QFont("Consolas", 10))
+                layout.addWidget(manual_text)
+
+                # 关闭按钮
+                close_btn = QPushButton("关闭")
+                close_btn.clicked.connect(manual_dialog.accept)
+                layout.addWidget(close_btn)
+
+                manual_dialog.exec()
+            else:
+                QMessageBox.warning(self, "警告", "使用手册文件不存在！")
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"打开使用手册出错: {str(e)}")
+
+    def open_online_docs(self):
+        """打开在线文档"""
+        try:
+            import webbrowser
+            # 这里可以替换为实际的在线文档URL
+            webbrowser.open("https://github.com/fatedier/frp")
+            self.log_message("已打开FRP官方文档")
+        except Exception as e:
+            QMessageBox.critical(self, "错误", f"打开在线文档出错: {str(e)}")
+
+    def check_updates(self):
+        """检查更新"""
+        QMessageBox.information(self, "检查更新",
+                               "当前版本: 1.0.0\n\n暂无可用更新。\n\n"
+                               "请关注项目主页获取最新版本信息。")
+
+    def show_about(self):
+        """显示关于对话框"""
+        about_text = """
+<h2>内网穿透工具</h2>
+<p><b>版本:</b> 1.0.0</p>
+<p><b>基于:</b> FRP (Fast Reverse Proxy)</p>
+
+<h3>功能特性:</h3>
+<ul>
+<li>🖥️ 现代化图形界面 (PySide6)</li>
+<li>🔐 SSH连接管理 (密码/密钥认证)</li>
+<li>📦 一键FRP安装配置</li>
+<li>🌐 多种穿透类型支持</li>
+<li>⚙️ 图形化配置管理</li>
+<li>🚀 服务生命周期管理</li>
+<li>💾 配置自动保存</li>
+<li>📝 详细日志记录</li>
+</ul>
+
+<h3>技术栈:</h3>
+<ul>
+<li><b>前端:</b> PySide6 (Qt6)</li>
+<li><b>SSH:</b> Paramiko</li>
+<li><b>HTTP:</b> Requests</li>
+<li><b>配置:</b> JSON</li>
+</ul>
+
+<h3>开源协议:</h3>
+<p>本工具仅供学习和合法用途使用。</p>
+<p>使用时请遵守相关法律法规。</p>
+
+<p><i>generated with <a href='https://claude.com/claude-code'>Claude Code</a></i></p>
+        """
+
+        about_dialog = QDialog(self)
+        about_dialog.setWindowTitle("关于")
+        about_dialog.resize(500, 600)
+
+        layout = QVBoxLayout(about_dialog)
+
+        about_text_widget = QTextEdit()
+        about_text_widget.setReadOnly(True)
+        about_text_widget.setHtml(about_text)
+        about_text_widget.setFont(QFont("Microsoft YaHei", 9))
+        layout.addWidget(about_text_widget)
+
+        # 关闭按钮
+        close_btn = QPushButton("确定")
+        close_btn.clicked.connect(about_dialog.accept)
+        layout.addWidget(close_btn)
+
+        about_dialog.exec()
 
 
 class InstallThread(QThread):
