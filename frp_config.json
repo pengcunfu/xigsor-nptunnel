@@ -1,0 +1,28 @@
+{
+    "ssh_config": {
+        "host": "",
+        "port": 22,
+        "username": "",
+        "password": "",
+        "use_key": false,
+        "key_path": ""
+    },
+    "frp_config": {
+        "version": "v0.52.3",
+        "install_path": "/opt/frp",
+        "os_type": "linux",
+        "arch": "amd64",
+        "server_port": 7000,
+        "dashboard_port": 7500,
+        "dashboard_user": "admin",
+        "dashboard_password": "",
+        "enable_dashboard": true
+    },
+    "tunnel_configs": [],
+    "app_settings": {
+        "auto_save": true,
+        "log_level": "INFO",
+        "window_geometry": "",
+        "recent_servers": []
+    }
+}
