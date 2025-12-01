@@ -1,6 +1,6 @@
 # 内网穿透工具 (基于FRP)
 
-一个使用PySide6开发的图形化内网穿透工具，基于FRP实现，可以通过SSH自动在远程Linux服务器上安装和配置FRP服务。
+一个由 pengcunfu 开发的使用PySide6图形化内网穿透工具，基于FRP实现，可以通过SSH自动在远程Linux服务器上安装和配置FRP服务。
 
 ## 功能特性
 

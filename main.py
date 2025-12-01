@@ -5,7 +5,7 @@
 内网穿透工具 (基于FRP)
 主程序入口文件
 
-Author: Assistant
+Author: pengcunfu
 Date: 2025-12-02
 Version: 1.0.0
 """

@@ -1109,11 +1109,12 @@ class MainWindow(QMainWindow):
 <li><b>配置:</b> JSON</li>
 </ul>
 
+<h3>开发者:</h3>
+<p><b>作者:</b> pengcunfu</p>
+
 <h3>开源协议:</h3>
 <p>本工具仅供学习和合法用途使用。</p>
 <p>使用时请遵守相关法律法规。</p>
-
-<p><i>generated with <a href='https://claude.com/claude-code'>Claude Code</a></i></p>
         """
 
         about_dialog = QDialog(self)
