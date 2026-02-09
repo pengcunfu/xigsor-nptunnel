@@ -36,7 +36,7 @@ def main():
     # app.setAttribute(Qt.AA_UseHighDpiPixmaps, True)      # 已弃用
 
     # 设置样式
-    app.setStyle("Fusion")
+    app.setStyle("windowsvista")
 
     # 设置应用程序图标 (如果有的话)
     try:
