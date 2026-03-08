@@ -8,10 +8,7 @@
         "key_path": ""
     },
     "frp_config": {
-        "version": "v0.52.3",
         "install_path": "/opt/frp",
-        "os_type": "linux",
-        "arch": "amd64",
         "server_port": 7000,
         "dashboard_port": 7500,
         "dashboard_user": "admin",

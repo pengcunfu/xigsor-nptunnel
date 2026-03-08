@@ -11,7 +11,6 @@ from PySide6.QtGui import QIntValidator
 from PySide6.QtGui import QFont, QIcon, QPixmap, QAction
 
 from ssh_manager import SSHManager
-from frp_installer import FrpInstaller
 from frp_service_manager import FrpServiceManager
 from config_manager import ConfigManager
 from tunnel_config_dialog import TunnelConfigDialog
@@ -20,7 +19,6 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.ssh_manager = SSHManager()
-        self.frp_installer = FrpInstaller()
         self.service_manager = FrpServiceManager()
         self.config_manager = ConfigManager()
         self.init_ui()
@@ -62,19 +60,7 @@ class MainWindow(QMainWindow):
 
         # 加载FRP配置
         frp_config = self.config_manager.get_frp_config()
-        index = self.frp_version_combo.findText(frp_config.get("version", "v0.52.3"))
-        if index >= 0:
-            self.frp_version_combo.setCurrentIndex(index)
         self.install_path_edit.setText(frp_config.get("install_path", "/opt/frp"))
-
-        os_index = self.os_combo.findText(frp_config.get("os_type", "linux"))
-        if os_index >= 0:
-            self.os_combo.setCurrentIndex(os_index)
-
-        arch_index = self.arch_combo.findText(frp_config.get("arch", "amd64"))
-        if arch_index >= 0:
-            self.arch_combo.setCurrentIndex(arch_index)
-
         self.server_port_edit.setValue(frp_config.get("server_port", 7000))
         self.dashboard_port_edit.setValue(frp_config.get("dashboard_port", 7500))
         self.dashboard_user_edit.setText(frp_config.get("dashboard_user", "admin"))
@@ -99,10 +85,7 @@ class MainWindow(QMainWindow):
 
         # 保存FRP配置
         frp_config = {
-            "version": self.frp_version_combo.currentText(),
             "install_path": self.install_path_edit.text(),
-            "os_type": self.os_combo.currentText(),
-            "arch": self.arch_combo.currentText(),
             "server_port": self.server_port_edit.value(),
             "dashboard_port": self.dashboard_port_edit.value(),
             "dashboard_user": self.dashboard_user_edit.text(),
@@ -282,28 +265,13 @@ class MainWindow(QMainWindow):
         tab = QWidget()
         layout = QGridLayout(tab)
 
-        # FRP版本配置
-        version_group = QGroupBox("FRP版本配置")
+        # FRP安装路径配置
+        version_group = QGroupBox("FRP安装路径配置")
         version_layout = QGridLayout(version_group)
 
-        version_layout.addWidget(QLabel("FRP版本:"), 0, 0)
-        self.frp_version_combo = QComboBox()
-        self.frp_version_combo.addItems(["v0.52.3", "v0.51.3", "v0.50.0", "v0.49.0"])
-        version_layout.addWidget(self.frp_version_combo, 0, 1)
-
-        version_layout.addWidget(QLabel("安装路径:"), 1, 0)
+        version_layout.addWidget(QLabel("安装路径:"), 0, 0)
         self.install_path_edit = QLineEdit("/opt/frp")
-        version_layout.addWidget(self.install_path_edit, 1, 1)
-
-        version_layout.addWidget(QLabel("操作系统:"), 2, 0)
-        self.os_combo = QComboBox()
-        self.os_combo.addItems(["linux", "windows", "darwin"])
-        version_layout.addWidget(self.os_combo, 2, 1)
-
-        version_layout.addWidget(QLabel("架构:"), 3, 0)
-        self.arch_combo = QComboBox()
-        self.arch_combo.addItems(["amd64", "arm64", "386", "arm"])
-        version_layout.addWidget(self.arch_combo, 3, 1)
+        version_layout.addWidget(self.install_path_edit, 0, 1)
 
         layout.addWidget(version_group, 0, 0)
 
@@ -391,29 +359,25 @@ class MainWindow(QMainWindow):
         # 主要操作按钮
         button_layout = QGridLayout()
 
-        self.install_btn = QPushButton("安装FRP")
-        self.install_btn.clicked.connect(self.install_frp)
-        button_layout.addWidget(self.install_btn, 0, 0)
-
         self.config_btn = QPushButton("生成配置")
         self.config_btn.clicked.connect(self.generate_config)
-        button_layout.addWidget(self.config_btn, 0, 1)
+        button_layout.addWidget(self.config_btn, 0, 0)
 
         self.start_btn = QPushButton("启动服务")
         self.start_btn.clicked.connect(self.start_frp)
-        button_layout.addWidget(self.start_btn, 1, 0)
+        button_layout.addWidget(self.start_btn, 0, 1)
 
         self.stop_btn = QPushButton("停止服务")
         self.stop_btn.clicked.connect(self.stop_frp)
-        button_layout.addWidget(self.stop_btn, 1, 1)
+        button_layout.addWidget(self.stop_btn, 1, 0)
 
         self.restart_btn = QPushButton("重启服务")
         self.restart_btn.clicked.connect(self.restart_frp)
-        button_layout.addWidget(self.restart_btn, 2, 0)
+        button_layout.addWidget(self.restart_btn, 1, 1)
 
         self.status_btn = QPushButton("查看状态")
         self.status_btn.clicked.connect(self.check_status)
-        button_layout.addWidget(self.status_btn, 2, 1)
+        button_layout.addWidget(self.status_btn, 2, 0)
 
         layout.addLayout(button_layout)
 
@@ -491,32 +455,6 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self.log_message(f"SSH连接测试出错: {str(e)}", "error")
 
-    def install_frp(self):
-        """安装FRP"""
-        self.save_config()
-
-        ssh_config = self.config_manager.get_ssh_config()
-        frp_config = self.config_manager.get_frp_config()
-
-        if not all([ssh_config.get("host"), ssh_config.get("username")]):
-            QMessageBox.warning(self, "错误", "请填写完整的SSH连接信息")
-            return
-
-        if not ssh_config.get("password") and not ssh_config.get("use_key"):
-            QMessageBox.warning(self, "错误", "请提供密码或SSH密钥")
-            return
-
-        self.progress_bar.setVisible(True)
-        self.progress_bar.setRange(0, 0)  # 无限进度条
-
-        # 创建安装线程
-        self.install_thread = InstallThread(
-            self.frp_installer, ssh_config, frp_config, self.get_preset_tunnels()
-        )
-        self.install_thread.progress_signal.connect(self.log_message)
-        self.install_thread.finished_signal.connect(self.on_install_finished)
-        self.install_thread.start()
-
     def generate_config(self):
         """生成配置文件"""
         self.save_config()
@@ -526,21 +464,42 @@ class MainWindow(QMainWindow):
 
         try:
             # 生成服务端配置
-            server_config = self.frp_installer.generate_server_config(
-                bind_port=frp_config.get("server_port", 7000),
-                dashboard_port=frp_config.get("dashboard_port", 7500),
-                dashboard_user=frp_config.get("dashboard_user", "admin"),
-                dashboard_password=frp_config.get("dashboard_password", ""),
-                enable_dashboard=frp_config.get("enable_dashboard", True)
-            )
+            server_config = "[common]\n"
+            server_config += f"bind_port = {frp_config.get('server_port', 7000)}\n"
+
+            if frp_config.get("enable_dashboard", True):
+                server_config += "\n"
+                server_config += "[dashboard]\n"
+                server_config += "dashboard_addr = 0.0.0.0\n"
+                server_config += f"dashboard_port = {frp_config.get('dashboard_port', 7500)}\n"
+                server_config += f"dashboard_user = {frp_config.get('dashboard_user', 'admin')}\n"
+                server_config += f"dashboard_pwd = {frp_config.get('dashboard_password', '')}\n"
 
             # 生成客户端配置
+            client_config = "[common]\n"
+            client_config += f"server_addr = {ssh_config.get('host', '')}\n"
+            client_config += f"server_port = {frp_config.get('server_port', 7000)}\n\n"
+
             tunnels = self.config_manager.get_tunnel_configs() + self.get_preset_tunnels()
-            client_config = self.frp_installer.generate_client_config(
-                server_addr=ssh_config.get("host", ""),
-                server_port=frp_config.get("server_port", 7000),
-                tunnels=tunnels
-            )
+            for i, tunnel in enumerate(tunnels):
+                tunnel_type = tunnel.get('type', 'tcp')
+                local_ip = tunnel.get('local_ip', '127.0.0.1')
+                local_port = tunnel.get('local_port', 22)
+                remote_port = tunnel.get('remote_port', 2222 + i)
+                custom_domains = tunnel.get('custom_domains', [])
+
+                client_config += f"[{tunnel.get('name', f'tunnel_{i}')}]\n"
+                client_config += f"type = {tunnel_type}\n"
+                client_config += f"local_ip = {local_ip}\n"
+                client_config += f"local_port = {local_port}\n"
+
+                if tunnel_type in ['tcp', 'udp']:
+                    client_config += f"remote_port = {remote_port}\n"
+                elif tunnel_type in ['http', 'https']:
+                    if custom_domains:
+                        client_config += f"custom_domains = {','.join(custom_domains)}\n"
+
+                client_config += "\n"
 
             # 保存配置到本地文件
             with open("frps.ini", "w", encoding="utf-8") as f:
@@ -572,28 +531,57 @@ class MainWindow(QMainWindow):
 
     def upload_config_to_server(self, config_content: str, config_type: str):
         """上传配置到服务器"""
+        import tempfile
+        import os
+
         try:
             ssh_config = self.config_manager.get_ssh_config()
             frp_config = self.config_manager.get_frp_config()
 
-            success = self.frp_installer.install_config_on_server(
-                host=ssh_config.get("host"),
-                port=ssh_config.get("port", 22),
-                username=ssh_config.get("username"),
-                password=ssh_config.get("password") if not ssh_config.get("use_key") else None,
-                key_path=ssh_config.get("key_path") if ssh_config.get("use_key") else None,
-                config_content=config_content,
-                config_type=config_type,
-                install_path=frp_config.get("install_path", "/opt/frp")
-            )
-
-            if success:
-                self.log_message(f"{config_type}配置上传成功", "success")
+            # 连接到服务器
+            if ssh_config.get("use_key"):
+                if not self.ssh_manager.connect_with_key(
+                    ssh_config.get("host"),
+                    ssh_config.get("port", 22),
+                    ssh_config.get("username"),
+                    ssh_config.get("key_path"),
+                    ssh_config.get("password")
+                ):
+                    raise Exception("SSH密钥连接失败")
             else:
-                self.log_message(f"{config_type}配置上传失败", "error")
+                if not self.ssh_manager.connect_with_password(
+                    ssh_config.get("host"),
+                    ssh_config.get("port", 22),
+                    ssh_config.get("username"),
+                    ssh_config.get("password")
+                ):
+                    raise Exception("SSH密码连接失败")
+
+            # 确定配置文件名和路径
+            config_filename = f"frp{'s' if config_type == 'server' else 'c'}.ini"
+            install_path = frp_config.get("install_path", "/opt/frp")
+            remote_config_path = os.path.join(install_path, config_filename)
+
+            # 创建临时文件
+            with tempfile.NamedTemporaryFile(mode='w', delete=False, suffix='.ini') as f:
+                f.write(config_content)
+                temp_file = f.name
+
+            # 上传配置文件
+            self.ssh_manager.upload_file(temp_file, remote_config_path)
+
+            # 设置权限
+            self.ssh_manager.execute_command(f"chmod 644 {remote_config_path}")
+
+            # 删除临时文件
+            os.unlink(temp_file)
+
+            self.log_message(f"{config_type}配置上传成功", "success")
 
         except Exception as e:
             self.log_message(f"上传配置失败: {str(e)}", "error")
+        finally:
+            self.ssh_manager.disconnect()
 
     def start_frp(self):
         """启动FRP服务"""
@@ -757,14 +745,6 @@ class MainWindow(QMainWindow):
         """删除穿透规则"""
         # 这里可以实现删除功能，暂时简化处理
         self.log_message("删除功能暂未实现")
-
-    def on_install_finished(self, success: bool):
-        """安装完成回调"""
-        self.progress_bar.setVisible(False)
-        if success:
-            QMessageBox.information(self, "完成", "FRP安装完成!")
-        else:
-            QMessageBox.warning(self, "失败", "FRP安装失败，请查看日志了解详情")
 
     def on_service_finished(self, success: bool):
         """服务操作完成回调"""
@@ -1135,38 +1115,6 @@ class MainWindow(QMainWindow):
         layout.addWidget(close_btn)
 
         about_dialog.exec()
-
-
-class InstallThread(QThread):
-    """安装线程"""
-    progress_signal = Signal(str)
-    finished_signal = Signal(bool)
-
-    def __init__(self, installer, ssh_config, frp_config, tunnels):
-        super().__init__()
-        self.installer = installer
-        self.ssh_config = ssh_config
-        self.frp_config = frp_config
-        self.tunnels = tunnels
-
-    def run(self):
-        try:
-            success = self.installer.install_frp_on_server(
-                host=self.ssh_config.get("host"),
-                port=self.ssh_config.get("port", 22),
-                username=self.ssh_config.get("username"),
-                password=self.ssh_config.get("password") if not self.ssh_config.get("use_key") else None,
-                key_path=self.ssh_config.get("key_path") if self.ssh_config.get("use_key") else None,
-                version=self.frp_config.get("version", "v0.52.3"),
-                install_path=self.frp_config.get("install_path", "/opt/frp"),
-                os_type=self.frp_config.get("os_type", "linux"),
-                arch=self.frp_config.get("arch", "amd64"),
-                progress_callback=self.progress_signal.emit
-            )
-            self.finished_signal.emit(success)
-        except Exception as e:
-            self.progress_signal.emit(f"安装异常: {str(e)}")
-            self.finished_signal.emit(False)
 
 
 class ServiceThread(QThread):
