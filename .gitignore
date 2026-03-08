@@ -2,3 +2,34 @@ docs/
 __pycache__/
 resources/frp*/
 *.exe
+
+# IDE 配置
+.vscode/
+.idea/
+
+# Claude Code 配置
+.claude/
+
+# Python 缓存
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+
+# 测试和临时文件
+test_*.py
+*_old.py
+*_backup.py
+*.sh
+
+# 日志文件
+*.log
+
+# 配置文件（可能包含敏感信息）
+config.json
+*.ini
