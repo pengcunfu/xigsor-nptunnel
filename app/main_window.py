@@ -11,8 +11,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QPushButton, QTextEdit, QTabWidget, QGroupBox,
                              QSpinBox, QComboBox, QCheckBox, QProgressBar,
                              QFileDialog, QMessageBox, QFrame, QDialog,
-                             QDialogButtonBox, QFormLayout, QMenuBar, QMenu,
-                             QSplitter)
+                             QDialogButtonBox, QFormLayout, QMenuBar, QMenu)
 from PySide6.QtCore import Qt, QThread, Signal, QTimer
 from PySide6.QtGui import QFont, QIcon, QPixmap, QAction
 
@@ -25,11 +24,13 @@ from tunnel_config_dialog import TunnelConfigDialog
 try:
     from ui.local_frp_panel import LocalFrpPanel
     from ui.remote_frp_panel import RemoteFrpPanel
+    from ui.log_viewer_dialog import LogViewerDialog
 except ImportError:
     # 如果在app目录外运行
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from ui.local_frp_panel import LocalFrpPanel
     from ui.remote_frp_panel import RemoteFrpPanel
+    from ui.log_viewer_dialog import LogViewerDialog
 
 
 class MainWindow(QMainWindow):
@@ -40,6 +41,9 @@ class MainWindow(QMainWindow):
         self.ssh_manager = SSHManager()
         self.service_manager = FrpServiceManager()
         self.config_manager = ConfigManager()
+
+        # 日志存储
+        self.log_messages = []
 
         self.init_ui()
         self.create_menu_bar()
@@ -67,16 +71,16 @@ class MainWindow(QMainWindow):
     def init_ui(self):
         """初始化UI"""
         self.setWindowTitle("内网穿透工具 (基于FRP) v2.0")
-        self.setGeometry(100, 100, 1200, 800)
+        self.setGeometry(100, 100, 800, 600)
 
         # 创建中央窗口
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
 
-        # 创建主布局（使用Splitter分割）
-        main_splitter = QSplitter(Qt.Horizontal)
+        # 创建主布局（使用标签页）
+        main_layout = QVBoxLayout(central_widget)
 
-        # 左侧：配置面板（标签页）
+        # 配置面板（标签页）
         config_tab_widget = QTabWidget()
 
         # FRP配置标签页
@@ -95,19 +99,7 @@ class MainWindow(QMainWindow):
         self.remote_frp_panel = RemoteFrpPanel(self.config_manager, self.ssh_manager)
         config_tab_widget.addTab(self.remote_frp_panel, "远程FRP")
 
-        main_splitter.addWidget(config_tab_widget)
-
-        # 右侧：日志面板
-        log_panel = self.create_log_panel()
-        main_splitter.addWidget(log_panel)
-
-        # 设置分割器比例
-        main_splitter.setStretchFactor(0, 2)
-        main_splitter.setStretchFactor(1, 1)
-
-        # 设置中央布局
-        main_layout = QHBoxLayout(central_widget)
-        main_layout.addWidget(main_splitter)
+        main_layout.addWidget(config_tab_widget)
 
     def create_frp_tab(self):
         """创建FRP配置标签页"""
@@ -197,6 +189,9 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(server_group, 2, 0)
 
+        # 添加弹性空间
+        layout.setRowStretch(3, 1)
+
         return tab
 
     def create_tunnel_tab(self):
@@ -246,37 +241,10 @@ class MainWindow(QMainWindow):
         button_layout.addStretch()
         layout.addLayout(button_layout)
 
+        # 添加弹性空间
+        layout.addStretch()
+
         return tab
-
-    def create_log_panel(self):
-        """创建日志面板"""
-        panel = QWidget()
-        layout = QVBoxLayout(panel)
-
-        layout.addWidget(QLabel("操作日志:"))
-
-        # 日志文本框
-        self.log_text = QTextEdit()
-        self.log_text.setReadOnly(True)
-        self.log_text.setFont(QFont("Consolas", 9))
-        layout.addWidget(self.log_text)
-
-        # 日志控制按钮
-        log_control_layout = QHBoxLayout()
-
-        self.clear_log_btn = QPushButton("清空日志")
-        self.clear_log_btn.clicked.connect(self.clear_log)
-        log_control_layout.addWidget(self.clear_log_btn)
-
-        self.save_log_btn = QPushButton("保存日志")
-        self.save_log_btn.clicked.connect(self.save_log)
-        log_control_layout.addWidget(self.save_log_btn)
-
-        log_control_layout.addStretch()
-
-        layout.addLayout(log_control_layout)
-
-        return panel
 
     def on_use_key_changed(self, state):
         """处理SSH密钥选项变化"""
@@ -597,22 +565,18 @@ class MainWindow(QMainWindow):
         """删除穿透规则"""
         self.log_message("删除功能暂未实现")
 
-    def clear_log(self):
-        """清空日志"""
-        self.log_text.clear()
+    def show_log_viewer(self):
+        """显示日志查看器对话框"""
+        dialog = LogViewerDialog(self)
 
-    def save_log(self):
-        """保存日志"""
-        file_path, _ = QFileDialog.getSaveFileName(
-            self, "保存日志", "frp_log.txt", "文本文件 (*.txt);;所有文件 (*)"
-        )
-        if file_path:
-            try:
-                with open(file_path, 'w', encoding='utf-8') as f:
-                    f.write(self.log_text.toPlainText())
-                self.log_message(f"日志已保存到: {file_path}")
-            except Exception as e:
-                self.log_message(f"保存日志失败: {str(e)}", "error")
+        # 设置日志内容
+        if self.log_messages:
+            dialog.set_log_content(''.join(self.log_messages))
+
+        # 连接信号以实时接收新日志
+        dialog.finished.connect(lambda: None)
+
+        dialog.exec()
 
     def log_message(self, message, level="info"):
         """添加日志消息"""
@@ -629,7 +593,8 @@ class MainWindow(QMainWindow):
         else:
             formatted_message = f'[{timestamp}] {message}'
 
-        self.log_text.append(formatted_message)
+        # 存储日志消息
+        self.log_messages.append(formatted_message)
 
     def create_menu_bar(self):
         """创建菜单栏"""
@@ -657,6 +622,15 @@ class MainWindow(QMainWindow):
         exit_action.setShortcut('Ctrl+Q')
         exit_action.triggered.connect(self.close)
         file_menu.addAction(exit_action)
+
+        # 查看菜单
+        view_menu = menubar.addMenu('查看(&V)')
+
+        # 查看日志
+        log_viewer_action = QAction('操作日志(&L)', self)
+        log_viewer_action.setShortcut('Ctrl+L')
+        log_viewer_action.triggered.connect(self.show_log_viewer)
+        view_menu.addAction(log_viewer_action)
 
         # 帮助菜单
         help_menu = menubar.addMenu('帮助(&H)')

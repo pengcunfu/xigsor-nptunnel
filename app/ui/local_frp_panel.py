@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
                              QLabel, QLineEdit, QPushButton, QRadioButton,
                              QButtonGroup, QGroupBox, QTextEdit, QFileDialog,
                              QMessageBox, QProgressBar, QTableWidget, QTableWidgetItem,
-                             QHeaderView)
+                             QHeaderView, QDialog, QFormLayout)
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QFont
 from pathlib import Path
@@ -57,29 +57,52 @@ class LocalFrpPanel(QWidget):
         """初始化UI"""
         layout = QVBoxLayout(self)
 
-        # FRP信息组
-        info_group = self._create_info_group()
-        layout.addWidget(info_group)
+        # 顶部信息栏（简化版）
+        info_layout = QHBoxLayout()
+        self.version_label = QLabel("FRP版本: 0.67.0")
+        self.config_label = QLabel("配置文件: 未选择")
+        self.config_label.setStyleSheet("color: gray;")
 
-        # 运行模式选择组
+        # 查看FRP信息按钮
+        self.info_btn = QPushButton("详细信息")
+        self.info_btn.setMaximumWidth(80)
+        self.info_btn.clicked.connect(self.show_frp_info_dialog)
+
+        info_layout.addWidget(self.version_label)
+        info_layout.addWidget(self.config_label)
+        info_layout.addStretch()
+        info_layout.addWidget(self.info_btn)
+        layout.addLayout(info_layout)
+
+        # 配置文件操作
+        config_file_layout = QHBoxLayout()
+        self.browse_config_btn = QPushButton("选择配置文件...")
+        self.browse_config_btn.clicked.connect(self.browse_config)
+        self.edit_config_btn = QPushButton("编辑配置")
+        self.edit_config_btn.clicked.connect(self.edit_config)
+        config_file_layout.addWidget(self.browse_config_btn)
+        config_file_layout.addWidget(self.edit_config_btn)
+        layout.addLayout(config_file_layout)
+
+        # 运行模式选择组（简化）
         mode_group = self._create_mode_group()
         layout.addWidget(mode_group)
 
-        # 服务模式配置
-        self.service_config_group = self._create_service_config_group()
+        # 服务模式配置（简化版）
+        self.service_config_group = self._create_service_config_group_simple()
         layout.addWidget(self.service_config_group)
 
-        # 进程模式配置
-        self.process_config_group = self._create_process_config_group()
+        # 进程模式配置（简化版）
+        self.process_config_group = self._create_process_config_group_simple()
         layout.addWidget(self.process_config_group)
 
-        # 配置文件操作
-        config_group = self._create_config_group()
-        layout.addWidget(config_group)
-
-        # 进程输出显示
-        output_group = self._create_output_group()
-        layout.addWidget(output_group)
+        # 日志查看按钮
+        log_layout = QHBoxLayout()
+        log_layout.addStretch()
+        self.view_log_btn = QPushButton("查看日志输出")
+        self.view_log_btn.clicked.connect(self.show_log_dialog)
+        log_layout.addWidget(self.view_log_btn)
+        layout.addLayout(log_layout)
 
         layout.addStretch()
 
@@ -300,7 +323,9 @@ class LocalFrpPanel(QWidget):
 
         if file_path:
             self.config_path = file_path
-            self.config_label.setText(file_path)
+            # 只显示文件名，不显示完整路径
+            file_name = Path(file_path).name
+            self.config_label.setText(f"配置文件: {file_name}")
             self.log_signal.emit(f"选择配置文件: {file_path}", "info")
 
     def load_config(self):
@@ -504,4 +529,239 @@ class LocalFrpPanel(QWidget):
 
     def clear_output(self):
         """清空输出"""
-        self.output_text.clear()
+        if hasattr(self, 'output_text'):
+            self.output_text.clear()
+
+    def _create_mode_group(self) -> QGroupBox:
+        """创建运行模式选择组（简化版）"""
+        group = QGroupBox("运行模式")
+        layout = QHBoxLayout(group)
+
+        self.mode_button_group = QButtonGroup()
+
+        self.service_mode_radio = QRadioButton("服务模式（常驻）")
+        self.service_mode_radio.setToolTip("开机自启，长期运行，需要管理员权限")
+        self.service_mode_radio.setChecked(True)
+        self.mode_button_group.addButton(self.service_mode_radio, 0)
+
+        self.process_mode_radio = QRadioButton("进程模式（临时）")
+        self.process_mode_radio.setToolTip("临时运行，随程序退出，无需管理员权限")
+        self.mode_button_group.addButton(self.process_mode_radio, 1)
+
+        layout.addWidget(self.service_mode_radio)
+        layout.addWidget(self.process_mode_radio)
+        layout.addStretch()
+
+        # 连接信号
+        self.mode_button_group.buttonClicked.connect(self.on_mode_changed)
+
+        return group
+
+    def _create_service_config_group_simple(self) -> QGroupBox:
+        """创建服务模式配置组（简化版）"""
+        group = QGroupBox("服务模式")
+        layout = QGridLayout(group)
+
+        # 服务名称
+        layout.addWidget(QLabel("服务名称:"), 0, 0)
+        self.service_name_edit = QLineEdit("FrpClient")
+        layout.addWidget(self.service_name_edit, 0, 1)
+
+        # 主操作按钮
+        button_layout = QHBoxLayout()
+
+        self.install_service_btn = QPushButton("注册服务")
+        self.install_service_btn.clicked.connect(self.install_service)
+        button_layout.addWidget(self.install_service_btn)
+
+        self.uninstall_service_btn = QPushButton("卸载")
+        self.uninstall_service_btn.clicked.connect(self.uninstall_service)
+        button_layout.addWidget(self.uninstall_service_btn)
+
+        self.start_service_btn = QPushButton("启动")
+        self.start_service_btn.clicked.connect(self.start_service)
+        button_layout.addWidget(self.start_service_btn)
+
+        self.stop_service_btn = QPushButton("停止")
+        self.stop_service_btn.clicked.connect(self.stop_service)
+        button_layout.addWidget(self.stop_service_btn)
+
+        self.service_status_label = QLabel("未安装")
+        self.service_status_label.setStyleSheet("color: gray; padding: 5px;")
+        button_layout.addWidget(self.service_status_label)
+
+        self.service_detail_btn = QPushButton("高级")
+        self.service_detail_btn.setMaximumWidth(60)
+        self.service_detail_btn.clicked.connect(self.show_service_detail_dialog)
+        button_layout.addWidget(self.service_detail_btn)
+
+        layout.addLayout(button_layout, 1, 0, 1, 2)
+
+        return group
+
+    def _create_process_config_group_simple(self) -> QGroupBox:
+        """创建进程模式配置组（简化版）"""
+        group = QGroupBox("进程模式")
+        layout = QVBoxLayout(group)
+
+        # 主操作按钮
+        button_layout = QHBoxLayout()
+
+        self.start_process_btn = QPushButton("启动临时进程")
+        self.start_process_btn.clicked.connect(self.start_process)
+        button_layout.addWidget(self.start_process_btn)
+
+        self.stop_all_process_btn = QPushButton("停止所有进程")
+        self.stop_all_process_btn.clicked.connect(self.stop_all_processes)
+        button_layout.addWidget(self.stop_all_process_btn)
+
+        self.process_detail_btn = QPushButton("查看进程")
+        self.process_detail_btn.clicked.connect(self.show_process_detail_dialog)
+        button_layout.addWidget(self.process_detail_btn)
+
+        layout.addLayout(button_layout)
+
+        return group
+
+    def show_frp_info_dialog(self):
+        """显示FRP详细信息对话框"""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("FRP详细信息")
+        dialog.resize(500, 200)
+
+        layout = QVBoxLayout(dialog)
+
+        # 信息展示
+        info_layout = QFormLayout()
+
+        info_layout.addRow("FRP版本:", QLabel("0.67.0"))
+        info_layout.addRow("可执行文件:", QLabel(self.frp_executable or "未找到"))
+        info_layout.addRow("安装路径:", QLabel(str(self.resource_mgr.get_resources_dir())))
+
+        nssm_path = self.resource_mgr.get_nssm_path()
+        info_layout.addRow("NSSM工具:", QLabel(str(nssm_path) if nssm_path else "未找到"))
+
+        info_layout.addRow("支持平台:", QLabel("Windows (amd64), Linux (amd64)"))
+
+        layout.addLayout(info_layout)
+
+        # 关闭按钮
+        close_btn = QPushButton("关闭")
+        close_btn.clicked.connect(dialog.accept)
+        layout.addWidget(close_btn)
+
+        dialog.exec()
+
+    def show_service_detail_dialog(self):
+        """显示服务详细控制对话框"""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Windows服务管理")
+        dialog.resize(400, 300)
+
+        layout = QVBoxLayout(dialog)
+
+        # 服务状态
+        status_layout = QFormLayout()
+        service_name = self.service_name_edit.text().strip()
+
+        if service_name:
+            status = self.service_mgr.get_service_status(service_name)
+            status_layout.addRow("服务名称:", QLabel(status.get('service_name', service_name)))
+            status_layout.addRow("运行状态:", QLabel("运行中" if status.get('running') else "已停止"))
+            status_layout.addRow("已启用:", QLabel("是" if status.get('exists') else "否"))
+
+        layout.addLayout(status_layout)
+
+        # 详细控制按钮
+        control_layout = QHBoxLayout()
+
+        self.detail_restart_btn = QPushButton("重启服务")
+        self.detail_restart_btn.clicked.connect(self.restart_service)
+        control_layout.addWidget(self.detail_restart_btn)
+
+        self.detail_refresh_btn = QPushButton("刷新状态")
+        self.detail_refresh_btn.clicked.connect(self.refresh_service_status)
+        control_layout.addWidget(self.detail_refresh_btn)
+
+        layout.addLayout(control_layout)
+
+        layout.addStretch()
+
+        # 关闭按钮
+        close_btn = QPushButton("关闭")
+        close_btn.clicked.connect(dialog.accept)
+        layout.addWidget(close_btn)
+
+        dialog.exec()
+
+    def show_process_detail_dialog(self):
+        """显示进程详细信息对话框"""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("进程列表")
+        dialog.resize(600, 400)
+
+        layout = QVBoxLayout(dialog)
+
+        # 进程列表
+        self.process_table = QTableWidget()
+        self.process_table.setColumnCount(4)
+        self.process_table.setHorizontalHeaderLabels(["任务名称", "PID", "运行时间", "操作"])
+
+        header = self.process_table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+
+        layout.addWidget(self.process_table)
+
+        # 刷新进程列表
+        self.refresh_process_list()
+
+        # 底部按钮
+        button_layout = QHBoxLayout()
+
+        refresh_btn = QPushButton("刷新")
+        refresh_btn.clicked.connect(self.refresh_process_list)
+        button_layout.addWidget(refresh_btn)
+
+        button_layout.addStretch()
+
+        close_btn = QPushButton("关闭")
+        close_btn.clicked.connect(dialog.accept)
+        button_layout.addWidget(close_btn)
+
+        layout.addLayout(button_layout)
+
+        dialog.exec()
+
+    def show_log_dialog(self):
+        """显示日志输出对话框"""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("进程日志输出")
+        dialog.resize(700, 500)
+
+        layout = QVBoxLayout(dialog)
+
+        # 日志文本框
+        self.output_text = QTextEdit()
+        self.output_text.setReadOnly(True)
+        self.output_text.setFont(QFont("Consolas", 9))
+        layout.addWidget(self.output_text)
+
+        # 底部按钮
+        button_layout = QHBoxLayout()
+
+        self.clear_output_btn = QPushButton("清空日志")
+        self.clear_output_btn.clicked.connect(self.clear_output)
+        button_layout.addWidget(self.clear_output_btn)
+
+        button_layout.addStretch()
+
+        close_btn = QPushButton("关闭")
+        close_btn.clicked.connect(dialog.accept)
+        button_layout.addWidget(close_btn)
+
+        layout.addLayout(button_layout)
+
+        dialog.exec()
