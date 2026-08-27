@@ -99,6 +99,39 @@ cp configs/client.example.json client.json   # 内网机器上
 
 启动后，公网用户通过 `服务器IP:2222` 即可访问内网机器的 SSH（22 端口），通过 `服务器IP:5353` 可访问内网的 DNS 服务（53 端口）。
 
+### 4. 一键部署服务端到远程 Linux（测试用）
+
+`deploy_server.py` 通过 SSH 密码认证把服务端部署到远程 Linux，自动完成交叉编译、上传、启动与校验。**配置读取 `.env` 文件**（模板见 `.env.example`，`.env` 不会提交到 git）：
+
+```bash
+# 依赖：Python 3.8+ 与 paramiko
+pip install paramiko
+
+# 1. 复制模板并填写远程 IP / 用户名 / 密码
+cp .env.example .env
+
+# 2. 直接运行（无需任何命令行参数）
+python deploy_server.py
+```
+
+`.env` 支持字段：
+
+| 键 | 必填 | 说明 |
+|----|------|------|
+| `NP_HOST` / `NP_USER` / `NP_PASSWORD` | 是 | 远程 IP、SSH 用户名、密码（缺省会交互输入） |
+| `NP_PORT` | 否 | SSH 端口，默认 `22` |
+| `NP_ARCH` | 否 | `amd64` / `arm64`，默认 `amd64` |
+| `NP_TOKEN` | 否 | 指定 token；留空自动生成强随机令牌 |
+| `NP_CONFIG` | 否 | 复用本地 `server.json`；留空自动生成默认配置 |
+| `NP_BINARY` | 否 | 使用已有 Linux 二进制，跳过编译 |
+| `NP_INSTALL_DIR` / `NP_CONFIG_DIR` | 否 | 远程安装/配置目录（自动判断 root） |
+| `NP_NO_SYSTEMD` | 否 | `true` 强制 nohup 启动 |
+| `NP_DRY_RUN` | 否 | `true` 仅打印部署计划 |
+
+- 部署位置：root + systemd 环境安装为 `nptunnel` 服务（开机自启）；否则 `nohup` 后台运行于 `~/nptunnel/`。
+- 未指定 token 时自动生成强随机令牌，部署完成后会打印，供配置客户端使用。
+- 已设置的环境变量优先级高于 `.env`（如 `set NP_PASSWORD=xxx` 后运行）。
+
 ## 配置说明
 
 ### 服务端 `server.json`
