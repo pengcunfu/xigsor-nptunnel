@@ -175,7 +175,7 @@ nptunnel service run        [--role server|client] [--config <路径>] [--name <
 
 - 服务注册使用安装时的**二进制绝对路径**，移动二进制后需 `uninstall` 再重新 `install`（`status` 会提示路径不一致）。
 - Linux 非 root 的用户级服务，重启后若不随用户启动，需执行 `loginctl enable-linger $USER` 开启常驻。
-- Windows 下 `service` 各子命令均需管理员权限。
+- Windows 下 `service` 的 install / uninstall / start / stop / restart 需要管理员权限；未以管理员身份运行时，程序会自动请求 UAC 提权并以管理员身份重新执行（`status` / `run` 无需提权）。
 - `service run` 在交互会话中以前台方式运行（等价于 `server` / `client` 子命令），便于调试。
 
 **Windows 验证清单（管理员 PowerShell）**：

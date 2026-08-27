@@ -97,3 +97,19 @@ func expectState(t *testing.T, s <-chan svc.Status, want svc.State) {
 		t.Fatal("等待服务状态超时")
 	}
 }
+
+func TestNeedsAdmin(t *testing.T) {
+	for verb, want := range map[string]bool{
+		"install":   true,
+		"uninstall": true,
+		"start":     true,
+		"stop":      true,
+		"restart":   true,
+		"status":    false,
+		"run":       false,
+	} {
+		if got := needsAdmin(verb); got != want {
+			t.Errorf("needsAdmin(%q) = %v, 期望 %v", verb, got, want)
+		}
+	}
+}

@@ -9,11 +9,72 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"nptunnel/internal/logging"
 )
+
+// needsAdmin 报告 service 子命令是否需要管理员权限（status/run 无需，普通用户可查询）。
+func needsAdmin(verb string) bool {
+	switch verb {
+	case "install", "uninstall", "start", "stop", "restart":
+		return true
+	}
+	return false
+}
+
+// EnsureAdmin 确保执行需要管理员权限的 service 子命令时拥有管理员权限。
+// 当前进程未提权时，自动以 runas 方式重新启动自身（触发 UAC 确认）并退出；
+// 用户在确认弹窗同意后，提权进程重新执行同一命令。非 Windows 平台为无操作。
+func EnsureAdmin(verb string) error {
+	if !needsAdmin(verb) {
+		return nil
+	}
+	elevated, err := isElevated()
+	if err != nil {
+		return fmt.Errorf("检测管理员权限失败: %w", err)
+	}
+	if elevated {
+		return nil
+	}
+	fmt.Println("当前未以管理员身份运行，正在请求管理员权限...")
+	return relaunchElevated()
+}
+
+// isElevated 报告当前进程令牌是否已提权（管理员 / SYSTEM 账户）。
+func isElevated() (bool, error) {
+	tok := windows.GetCurrentProcessToken()
+	defer tok.Close()
+	return tok.IsElevated(), nil
+}
+
+// relaunchElevated 以管理员身份重新启动当前进程（ShellExecute runas 触发 UAC）。
+// 启动成功后当前进程退出；用户取消确认或失败时返回错误。
+func relaunchElevated() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("定位可执行文件失败: %w", err)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = filepath.Dir(exe)
+	}
+	// 置位提权标记供子进程继承，用于在操作完成后等待用户阅读输出。
+	_ = os.Setenv(ElevatedEnv, "1")
+
+	verb, _ := windows.UTF16PtrFromString("runas")
+	file, _ := windows.UTF16PtrFromString(exe)
+	args, _ := windows.UTF16PtrFromString(windows.ComposeCommandLine(os.Args[1:]))
+	dir, _ := windows.UTF16PtrFromString(cwd)
+
+	if err := windows.ShellExecute(0, verb, file, args, dir, windows.SW_SHOWNORMAL); err != nil {
+		return fmt.Errorf("请求管理员权限失败（若已取消 UAC，请手动以管理员身份运行）: %w", err)
+	}
+	os.Exit(0) // 提权进程已接管，本进程退出
+	return nil
+}
 
 // newManager 返回 Windows 服务控制管理器（SCM）管理器。
 func newManager(opts Options) (Manager, error) {

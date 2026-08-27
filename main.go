@@ -33,7 +33,11 @@ func main() {
 	case "client":
 		os.Exit(runClient(os.Args[2:]))
 	case "service":
-		os.Exit(runService(os.Args[2:]))
+		code := runService(os.Args[2:])
+		if os.Getenv(service.ElevatedEnv) != "" {
+			waitForExitKey() // 自动提权后的控制台窗口，等待用户按键查看结果
+		}
+		os.Exit(code)
 	case "setup":
 		os.Exit(runSetupCmd(os.Args[2:]))
 	case "version", "-v", "--version":
@@ -146,6 +150,14 @@ func executableDir() string {
 	return filepath.Dir(exe)
 }
 
+// waitForExitKey 等待用户按键后返回（供自动提权后的控制台窗口保持可见，
+// 让用户能读完 install/start/stop 等命令的输出）。
+func waitForExitKey() {
+	fmt.Print("按任意键退出...")
+	var b [1]byte
+	_, _ = os.Stdin.Read(b[:])
+}
+
 func usage() {
 	fmt.Print(`nptunnel - 轻量级内网穿透工具 (TCP/UDP)
 
@@ -238,6 +250,13 @@ func runService(args []string) int {
 	default:
 		serviceUsage()
 		return 2
+	}
+
+	// Windows 下 install/uninstall/start/stop/restart 需要管理员权限；
+	// 未提权时自动请求 UAC 并以管理员身份重新执行（status/run 无需）。
+	if err := service.EnsureAdmin(verb); err != nil {
+		fmt.Fprintf(os.Stderr, "错误: %v\n", err)
+		return 1
 	}
 
 	fs := flag.NewFlagSet("service "+verb, flag.ExitOnError)

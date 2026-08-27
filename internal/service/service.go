@@ -21,6 +21,10 @@ const (
 // ErrUnsupported 表示当前平台不支持服务模式。
 var ErrUnsupported = errors.New("当前平台不支持服务模式（仅支持 Linux / Windows）")
 
+// ElevatedEnv 标记进程由自动提权（UAC）启动；提权后的控制台窗口在操作完成后
+// 等待用户按键再退出，避免结果一闪而过。
+const ElevatedEnv = "NPTUNNEL_ELEVATED"
+
 // Options 是 service 子命令的通用入参。
 type Options struct {
 	Name       string // 服务名，空则默认 nptunnel-<role>

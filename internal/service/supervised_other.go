@@ -9,3 +9,7 @@ import "os"
 func RunningUnderSupervisor() bool {
 	return os.Getenv("INVOCATION_ID") != ""
 }
+
+// EnsureAdmin 在非 Windows 平台为无操作：Linux 服务安装无需提权
+// （root 走系统级单元，非 root 走用户级单元）。
+func EnsureAdmin(string) error { return nil }
