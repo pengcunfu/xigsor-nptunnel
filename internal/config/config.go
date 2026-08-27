@@ -1,0 +1,151 @@
+// Package config 负责加载与校验 nptunnel 的 JSON 配置文件。
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
+// TunnelConfig 描述一条穿透隧道。
+type TunnelConfig struct {
+	Name       string `json:"name"`
+	Type       string `json:"type"` // tcp | udp
+	LocalIP    string `json:"local_ip"`
+	LocalPort  int    `json:"local_port"`
+	RemotePort int    `json:"remote_port"`
+}
+
+// ServerConfig 是服务端配置。
+type ServerConfig struct {
+	BindAddr          string `json:"bind_addr"`
+	BindPort          int    `json:"bind_port"`
+	Token             string `json:"token"`
+	HeartbeatInterval int    `json:"heartbeat_interval"` // 秒
+	HeartbeatTimeout  int    `json:"heartbeat_timeout"`  // 秒
+	LogLevel          string `json:"log_level"`
+}
+
+// DefaultServer 返回服务端默认配置。
+func DefaultServer() *ServerConfig {
+	return &ServerConfig{
+		BindAddr:          "0.0.0.0",
+		BindPort:          7000,
+		Token:             "",
+		HeartbeatInterval: 10,
+		HeartbeatTimeout:  30,
+		LogLevel:          "info",
+	}
+}
+
+// Load 从 JSON 文件加载配置，缺失字段使用默认值。
+func (c *ServerConfig) Load(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("读取配置失败: %w", err)
+	}
+	def := DefaultServer()
+	if err := json.Unmarshal(data, def); err != nil {
+		return fmt.Errorf("解析配置失败: %w", err)
+	}
+	*c = *def
+	return c.validate()
+}
+
+func (c *ServerConfig) validate() error {
+	if c.Token == "" {
+		return fmt.Errorf("token 不能为空，请设置一个强随机令牌")
+	}
+	if c.BindPort <= 0 || c.BindPort > 65535 {
+		return fmt.Errorf("无效的 bind_port: %d", c.BindPort)
+	}
+	if err := validateHeartbeat(c.HeartbeatInterval, c.HeartbeatTimeout); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ClientConfig 是客户端配置。
+type ClientConfig struct {
+	ServerAddr        string         `json:"server_addr"`
+	ServerPort        int            `json:"server_port"`
+	Token             string         `json:"token"`
+	Name              string         `json:"name"`
+	ReconnectDelay    int            `json:"reconnect_delay"` // 秒
+	HeartbeatInterval int            `json:"heartbeat_interval"`
+	HeartbeatTimeout  int            `json:"heartbeat_timeout"`
+	Tunnels           []TunnelConfig `json:"tunnels"`
+	LogLevel          string         `json:"log_level"`
+}
+
+// DefaultClient 返回客户端默认配置。
+func DefaultClient() *ClientConfig {
+	return &ClientConfig{
+		ServerAddr:        "127.0.0.1",
+		ServerPort:        7000,
+		Token:             "",
+		Name:              "default",
+		ReconnectDelay:    3,
+		HeartbeatInterval: 10,
+		HeartbeatTimeout:  30,
+		LogLevel:          "info",
+	}
+}
+
+// Load 从 JSON 文件加载客户端配置，缺失字段使用默认值。
+func (c *ClientConfig) Load(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("读取配置失败: %w", err)
+	}
+	def := DefaultClient()
+	if err := json.Unmarshal(data, def); err != nil {
+		return fmt.Errorf("解析配置失败: %w", err)
+	}
+	*c = *def
+	return c.validate()
+}
+
+func (c *ClientConfig) validate() error {
+	if c.Token == "" {
+		return fmt.Errorf("token 不能为空，必须与服务端一致")
+	}
+	if c.ServerPort <= 0 || c.ServerPort > 65535 {
+		return fmt.Errorf("无效的 server_port: %d", c.ServerPort)
+	}
+	seen := map[string]bool{}
+	for i := range c.Tunnels {
+		t := &c.Tunnels[i]
+		if t.Name == "" {
+			return fmt.Errorf("隧道 %d 缺少 name", i+1)
+		}
+		if seen[t.Name] {
+			return fmt.Errorf("隧道名称重复: %s", t.Name)
+		}
+		seen[t.Name] = true
+		if t.Type != "tcp" && t.Type != "udp" {
+			return fmt.Errorf("隧道 %s 的类型 %q 不受支持（仅支持 tcp/udp）", t.Name, t.Type)
+		}
+		if t.LocalPort <= 0 || t.LocalPort > 65535 {
+			return fmt.Errorf("隧道 %s 的 local_port 无效: %d", t.Name, t.LocalPort)
+		}
+		if t.RemotePort <= 0 || t.RemotePort > 65535 {
+			return fmt.Errorf("隧道 %s 的 remote_port 无效: %d", t.Name, t.RemotePort)
+		}
+		if t.LocalIP == "" {
+			t.LocalIP = "127.0.0.1"
+		}
+	}
+	return validateHeartbeat(c.HeartbeatInterval, c.HeartbeatTimeout)
+}
+
+// validateHeartbeat 校验心跳参数合法性。
+func validateHeartbeat(interval, timeout int) error {
+	if interval < 1 {
+		return fmt.Errorf("heartbeat_interval 必须大于 0")
+	}
+	if timeout <= interval {
+		return fmt.Errorf("heartbeat_timeout 必须大于 heartbeat_interval")
+	}
+	return nil
+}

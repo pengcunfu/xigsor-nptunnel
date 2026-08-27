@@ -1,0 +1,30 @@
+# 构建产物
+bin/
+dist/
+*.exe
+*.log
+
+# Go 缓存
+vendor/
+*.test
+*.out
+
+# 运行时配置文件（可能包含敏感 token，默认不提交）
+# 示例配置见 configs/*.example.json，如需提交实际配置请用 git add -f
+/server.json
+/client.json
+config.json
+*.ini
+
+# IDE 配置
+.vscode/
+.idea/
+
+# Claude Code 配置
+.claude/
+
+# 临时文件
+test_*.py
+*_old.py
+*_backup.py
+*.sh
