@@ -216,6 +216,17 @@ def upload(ssh, local_path, remote_path):
         sftp.close()
 
 
+def remote_token(ssh, conf_path):
+    """读取远端 server.json 中的 token；文件不存在或解析失败返回 None。"""
+    _, out = run_remote(ssh, f"cat {conf_path} 2>/dev/null || true", quiet=True)
+    if not out:
+        return None
+    try:
+        return json.loads(out).get("token") or None
+    except Exception:
+        return None
+
+
 def start_nohup(ssh, bin_path, conf_path, workdir):
     log("==> 使用 nohup 后台启动（非 root / 无 systemd 环境）")
     run_remote(ssh, "pkill -f 'nptunnel server' || true", quiet=True)
@@ -252,7 +263,8 @@ WantedBy=multi-user.target
     if rc != 0:
         log("   写入 unit 文件失败：" + stderr.read().decode("utf-8", "replace"))
         return False
-    run_remote(ssh, "systemctl daemon-reload && systemctl enable --now nptunnel")
+    # enable 开机自启；restart 确保已运行的旧进程也加载新二进制/新配置
+    run_remote(ssh, "systemctl daemon-reload && systemctl enable nptunnel && systemctl restart nptunnel")
     time.sleep(2)
     return True
 
@@ -316,8 +328,6 @@ def main():
         else:
             log(f"==> 使用已有二进制：{local_bin}")
 
-        tmp_conf, final_token, bind_port = prepare_config(cfg["config"], cfg["token"])
-
         ssh = connect(host, cfg["port"], user, password)
         try:
             root = is_root(ssh)
@@ -326,12 +336,18 @@ def main():
 
             bin_dir = cfg["install_dir"] or ("/usr/local/bin" if root else f"{home}/nptunnel")
             conf_dir = cfg["config_dir"] or ("/etc/nptunnel" if root else f"{home}/nptunnel")
-
             remote_bin = f"{bin_dir}/nptunnel"
             remote_conf = f"{conf_dir}/server.json"
+
+            # 未显式指定 token 时复用远端已有 token，避免重部署导致现有客户端失联
+            token = cfg["token"] or remote_token(ssh, remote_conf)
+            tmp_conf, final_token, bind_port = prepare_config(cfg["config"], token)
+
             log("==> 上传二进制与配置")
             run_remote(ssh, f"mkdir -p {bin_dir} {conf_dir}")
-            upload(ssh, local_bin or tmp_bin, remote_bin)
+            # 运行中的二进制不可直接覆写（ETXTBSY），先传临时文件再原子替换
+            upload(ssh, local_bin or tmp_bin, remote_bin + ".new")
+            run_remote(ssh, f"mv -f {remote_bin}.new {remote_bin}")
             upload(ssh, tmp_conf, remote_conf)
             run_remote(ssh, f"chmod +x {remote_bin}")
 

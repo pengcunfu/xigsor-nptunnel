@@ -30,6 +30,7 @@ func (c *Client) udpTunnelLoop(sess *session, tcfg *config.TunnelConfig) {
 			}
 			continue
 		}
+		protocol.TuneConn(relay)
 		relay.SetWriteDeadline(time.Now().Add(localTimeout))
 		msg := &protocol.Message{Type: protocol.TypeUDPStart, Name: c.cfg.Name, Tunnel: tcfg.Name}
 		if err := protocol.WriteControl(relay, msg); err != nil {

@@ -34,6 +34,7 @@ func (c *Client) serveTCPConn(sess *session, tcfg *config.TunnelConfig) {
 		c.openDataConn(sess, tcfg.Name, "connect local "+localAddr+": "+err.Error())
 		return
 	}
+	protocol.TuneConn(local)
 	dc, err := c.openDataConn(sess, tcfg.Name, "")
 	if err != nil {
 		local.Close()
@@ -51,6 +52,7 @@ func (c *Client) openDataConn(sess *session, tunnel, errMsg string) (net.Conn, e
 	if err != nil {
 		return nil, err
 	}
+	protocol.TuneConn(dc)
 	dc.SetWriteDeadline(time.Now().Add(localTimeout))
 	msg := &protocol.Message{Type: protocol.TypeNewConn, Name: c.cfg.Name, Tunnel: tunnel, Error: errMsg}
 	if err := protocol.WriteControl(dc, msg); err != nil {

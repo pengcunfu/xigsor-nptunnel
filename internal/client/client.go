@@ -124,6 +124,7 @@ func (c *Client) runOnce() error {
 	if err != nil {
 		return fmt.Errorf("连接服务端 %s 失败: %w", addr, err)
 	}
+	conn = protocol.TuneConn(conn)
 
 	cc := protocol.NewControlConn(conn,
 		time.Duration(c.cfg.HeartbeatInterval)*time.Second,

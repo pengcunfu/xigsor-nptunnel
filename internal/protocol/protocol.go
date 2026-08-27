@@ -49,6 +49,14 @@ const (
 // MaxFrameSize 限制单帧最大字节数，防止异常数据导致内存膨胀。
 const MaxFrameSize = 64 * 1024 * 1024
 
+const (
+	// socketBufferSize 是数据连接的收发缓冲区大小（字节），
+	// 提升高带宽-延迟积（BDP）链路的吞吐。
+	socketBufferSize = 1 << 20 // 1 MiB
+	// copyBufferSize 是 Pipe 转发时单次拷贝的缓冲区大小（io.Copy 默认为 32KB）。
+	copyBufferSize = 128 * 1024
+)
+
 // Tunnel 描述一条穿透隧道（随 hello 消息上报给服务端）。
 type Tunnel struct {
 	Name       string `json:"name"`
@@ -227,7 +235,25 @@ func (c *ControlConn) KeepAlive(stop <-chan struct{}) {
 	}
 }
 
+// TuneConn 对 TCP 连接应用代理性能优化：
+//   - 禁用 Nagle 算法，降低交互式小包的排队延迟；
+//   - 启用 TCP KeepAlive，及时清理失效连接；
+//   - 增大收发缓冲区，提升高带宽-延迟积链路的吞吐。
+//
+// 非 TCP 连接（如 UDP）原样返回。
+func TuneConn(conn net.Conn) net.Conn {
+	if tc, ok := conn.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(30 * time.Second)
+		_ = tc.SetReadBuffer(socketBufferSize)
+		_ = tc.SetWriteBuffer(socketBufferSize)
+	}
+	return conn
+}
+
 // Pipe 在 a 与 b 之间双向转发数据，任一端关闭时关闭另一端并阻塞至两端结束。
+// 使用较大的拷贝缓冲区提升吞吐（Linux 下底层仍走 splice 零拷贝）。
 func Pipe(a, b net.Conn) {
 	var once sync.Once
 	closeBoth := func() {
@@ -241,12 +267,12 @@ func Pipe(a, b net.Conn) {
 	go func() {
 		defer wg.Done()
 		defer closeBoth()
-		io.Copy(a, b)
+		io.CopyBuffer(a, b, make([]byte, copyBufferSize))
 	}()
 	go func() {
 		defer wg.Done()
 		defer closeBoth()
-		io.Copy(b, a)
+		io.CopyBuffer(b, a, make([]byte, copyBufferSize))
 	}()
 	wg.Wait()
 }

@@ -113,7 +113,7 @@ func (s *Server) Run() error {
 			logging.Errorf("accept 失败: %v", err)
 			continue
 		}
-		go s.serveConn(conn)
+		go s.serveConn(protocol.TuneConn(conn))
 	}
 }
 

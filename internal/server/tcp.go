@@ -16,6 +16,7 @@ func (s *Server) tcpAcceptLoop(c *Client, t *Tunnel) {
 		if err != nil {
 			return
 		}
+		protocol.TuneConn(conn)
 		select {
 		case t.pending <- conn:
 		case <-c.Done():
