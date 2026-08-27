@@ -1,10 +1,11 @@
 # nptunnel
 
-一个用 Go 编写的**轻量级内网穿透工具**（TCP / UDP 转发），功能类似 frp，但更轻量、更简单——**零第三方依赖**，仅使用 Go 标准库实现，单文件二进制即可部署。
+一个用 Go 编写的**轻量级内网穿透工具**（TCP / UDP 转发），功能类似 frp，但更轻量、更简单——**仅依赖 golang.org/x/sys**（Go 官方扩展库，用于 Windows 服务；Linux 端仍零外部依赖），单文件二进制即可部署。
 
 ## 特性
 
-- 🚀 **轻量高效**：纯标准库实现，单二进制（约 3MB），无任何外部依赖
+- 🚀 **轻量高效**：几乎纯标准库实现（唯一依赖 golang.org/x/sys 用于 Windows 服务），单二进制（约 3MB）
+- 🛠️ **服务模式**：内置 `service` 子命令，支持安装 / 卸载 / 启动 / 停止 / 重启 / 状态查询（Linux systemd / Windows 服务）
 - 🔀 **TCP 转发**：任意 TCP 服务穿透（SSH、RDP、HTTP、数据库等）
 - 🌐 **UDP 转发**：任意 UDP 服务穿透（DNS、游戏、VoIP 等）
 - 🔒 **Token 认证**：客户端需携带与服务端一致的令牌才能接入
@@ -132,6 +133,58 @@ python deploy_server.py
 - 未指定 token 时自动生成强随机令牌，部署完成后会打印，供配置客户端使用。
 - 已设置的环境变量优先级高于 `.env`（如 `set NP_PASSWORD=xxx` 后运行）。
 
+## 服务模式（systemd / Windows 服务）
+
+nptunnel 内置服务模式，可把 `server` / `client` 注册为系统服务，开机自启，由系统守护进程（systemd / SCM）管理崩溃重启。
+
+```bash
+nptunnel service install    [--role server|client] [--config <路径>] [--name <服务名>] [--start] [--force]
+nptunnel service uninstall  [--role server|client] [--name <服务名>]
+nptunnel service start|stop|restart [--role server|client] [--name <服务名>]
+nptunnel service status     [--role server|client] [--name <服务名>]
+nptunnel service run        [--role server|client] [--config <路径>] [--name <服务名>]
+```
+
+- **Linux**：安装为 systemd 服务（root 用系统级单元 `/etc/systemd/system/`，非 root 用用户级单元 `~/.config/systemd/user/`），日志进 journald（`journalctl -u nptunnel-server -f`）。
+- **Windows**：安装为 SCM 服务（**需要管理员权限**），日志写入 `%ProgramData%\nptunnel\logs\nptunnel-<role>.log`。
+
+默认服务名 `nptunnel-<role>`；默认配置路径：Linux root `/etc/nptunnel/<role>.json`、非 root `~/nptunnel/<role>.json`、Windows `%ProgramData%\nptunnel\<role>.json`。
+
+`install` 时若配置文件不存在会自动生成：
+
+- **server**：生成默认配置 + 随机强 token（打印出来，需同步到所有客户端）；
+- **client**：生成占位模板（请编辑 `server_addr` / `token` / `tunnels` 后再启用）。
+
+注意：
+
+- 服务注册使用安装时的**二进制绝对路径**，移动二进制后需 `uninstall` 再重新 `install`（`status` 会提示路径不一致）。
+- Linux 非 root 的用户级服务，重启后若不随用户启动，需执行 `loginctl enable-linger $USER` 开启常驻。
+- Windows 下 `service` 各子命令均需管理员权限。
+- `service run` 在交互会话中以前台方式运行（等价于 `server` / `client` 子命令），便于调试。
+
+**Windows 验证清单（管理员 PowerShell）**：
+
+```powershell
+.\nptunnel.exe service install --role server          # 自动生成 %ProgramData%\nptunnel\server.json + token
+sc query nptunnel-server                               # RUNNING / AUTO_START
+.\nptunnel.exe service status --role server
+.\nptunnel.exe service restart --role server
+Get-Content "$env:ProgramData\nptunnel\logs\nptunnel-server.log"
+.\nptunnel.exe service stop --role server
+.\nptunnel.exe service uninstall --role server
+```
+
+**Linux 验证清单**：
+
+```bash
+sudo ./nptunnel service install --role server         # 自动生成 /etc/nptunnel/server.json + token
+systemctl status nptunnel-server && journalctl -u nptunnel-server -f
+sudo ./nptunnel service restart --role server
+sudo ./nptunnel service stop --role server
+sudo ./nptunnel service uninstall --role server
+# 非 root 客户端：./nptunnel service install --role client && systemctl --user status nptunnel-client
+```
+
 ## 配置说明
 
 ### 服务端 `server.json`
@@ -180,12 +233,14 @@ go test ./...
 
 ```
 nptunnel/
-├── main.go                    # 入口：server / client 子命令分发
+├── main.go                    # 入口：server / client / service 子命令分发
 ├── internal/
 │   ├── protocol/              # 通信协议（帧格式、消息类型、心跳、双向管道）
 │   ├── config/                # JSON 配置加载与校验
 │   ├── server/                # 服务端实现（TCP 代理、UDP 中继）
-│   └── client/                # 客户端实现（自动重连、隧道转发）
+│   ├── client/                # 客户端实现（自动重连、隧道转发）
+│   ├── service/               # 服务模式（systemd / Windows 服务管理）
+│   └── logging/               # 分级日志（支持重定向到文件）
 ├── configs/                   # 示例配置
 ├── build.bat                  # Windows 构建脚本
 ├── Makefile                   # Linux/macOS 构建脚本
@@ -199,6 +254,10 @@ nptunnel/
 - 本工具用于合法用途（个人 NAS 访问、远程办公等），请遵守相关法律法规。
 
 ## 更新日志
+
+### v0.2.0 (2026-08-27)
+- 新增服务模式：`nptunnel service install|uninstall|start|stop|restart|status|run`，支持 Linux systemd 与 Windows 服务，配置缺失自动生成
+- 引入 golang.org/x/sys（用于 Windows 服务；Linux 仍零外部依赖）
 
 ### v0.1.0 (2026-08-27)
 - 首次发布：TCP / UDP 穿透、Token 认证、自动重连、心跳保活

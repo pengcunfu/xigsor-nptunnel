@@ -2,12 +2,16 @@
 BINARY := nptunnel
 LDFLAGS := -s -w
 
-.PHONY: all build server client clean cross
+.PHONY: all build server client clean tidy cross
 
 all: build
 
 build:
 	go build -trimpath -ldflags="$(LDFLAGS)" -o $(BINARY) .
+
+# 整理 go.mod / go.sum（服务模式引入了 golang.org/x/sys）
+tidy:
+	go mod tidy
 
 server:
 	go build -trimpath -ldflags="$(LDFLAGS)" -o $(BINARY)-server .

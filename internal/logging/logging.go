@@ -2,6 +2,7 @@
 package logging
 
 import (
+	"io"
 	"log"
 	"os"
 	"strings"
@@ -21,8 +22,20 @@ const (
 var (
 	mu      sync.Mutex
 	current = LevelInfo
-	logger  = log.New(os.Stdout, "", log.LstdFlags)
+	out     io.Writer = os.Stdout
+	logger            = log.New(out, "", log.LstdFlags)
 )
+
+// SetOutput 替换日志输出目标（服务模式重定向到文件）；传入 nil 恢复默认 os.Stdout。
+func SetOutput(w io.Writer) {
+	mu.Lock()
+	defer mu.Unlock()
+	if w == nil {
+		w = os.Stdout
+	}
+	out = w
+	logger = log.New(out, "", log.LstdFlags)
+}
 
 // SetLevel 根据字符串设置日志级别（debug/info/warn/error）。
 func SetLevel(s string) {
