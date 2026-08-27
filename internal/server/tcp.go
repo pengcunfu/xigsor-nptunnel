@@ -75,5 +75,8 @@ func (s *Server) serveDataConn(conn net.Conn, m *protocol.Message) {
 		return
 	}
 	logging.Debugf("隧道 %s/%s 建立数据连接", c.name, t.name)
-	protocol.Pipe(user, conn)
+	t.activeConns.Add(1)
+	defer t.activeConns.Add(-1)
+	// Pipe(user=公网用户, conn=客户端数据连接)：AB=用户→内网(bytes_in)，BA=内网→用户(bytes_out)
+	protocol.PipeCounted(user, conn, &t.stats)
 }

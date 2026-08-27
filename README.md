@@ -6,6 +6,7 @@
 
 - 🚀 **轻量高效**：几乎纯标准库实现（唯一依赖 golang.org/x/sys 用于 Windows 服务），单二进制（约 3MB）
 - 🛠️ **服务模式**：内置 `service` 子命令，支持安装 / 卸载 / 启动 / 停止 / 重启 / 状态查询（Linux systemd / Windows 服务）
+- 📊 **Web 监控面板**：服务端与客户端各内置监控面板，实时查看隧道流量 / 连接状态，表单化编辑配置并一键重启
 - 🔀 **TCP 转发**：任意 TCP 服务穿透（SSH、RDP、HTTP、数据库等）
 - 🌐 **UDP 转发**：任意 UDP 服务穿透（DNS、游戏、VoIP 等）
 - 🔒 **Token 认证**：客户端需携带与服务端一致的令牌才能接入
@@ -185,6 +186,24 @@ sudo ./nptunnel service uninstall --role server
 # 非 root 客户端：./nptunnel service install --role client && systemctl --user status nptunnel-client
 ```
 
+## 监控面板（Web 面板）
+
+服务端与客户端各内置一个 Web 监控面板（默认开启，纯静态页面 + JSON API，无外部依赖）：
+
+- **服务端面板**：`http://<服务器IP>:7001/`
+- **客户端面板**：`http://127.0.0.1:7002/`（默认仅本机可访问）
+
+面板提供：
+
+- **概览**：角色、版本、运行时长、Go 运行时信息、PID、主机名、配置路径。
+- **客户端 / 隧道**：在线客户端列表、每隧道实时流量（下行=公网用户→内网服务，上行=内网服务→公网用户）、活跃连接数、UDP 会话数。
+- **配置**：表单化编辑配置（服务端 / 客户端字段，客户端含动态隧道列表），**保存后自动重启进程生效**。
+- **重启**：一键重启（systemd / Windows 服务模式下由守护进程自动拉起；前台运行自动以相同参数重新执行）。
+
+**鉴权**：通过配置文件设置 `web_token` 后，所有 `/api/*` 接口需要访问令牌（页面打开后按提示输入，或 URL 追加 `?token=<令牌>`）。
+
+> ⚠️ 服务端面板默认监听 `0.0.0.0`（公网可达）。**强烈建议设置 `web_token`**，否则任何能访问该端口的人都可以查看统计、修改配置并触发重启。
+
 ## 配置说明
 
 ### 服务端 `server.json`
@@ -197,6 +216,10 @@ sudo ./nptunnel service uninstall --role server
 | `heartbeat_interval` | `10` | 心跳间隔（秒） |
 | `heartbeat_timeout` | `30` | 心跳超时（秒），超过则判定连接失效 |
 | `log_level` | `info` | 日志级别：`debug` / `info` / `warn` / `error` |
+| `web_enabled` | `true` | 是否启用监控面板 |
+| `web_addr` | `0.0.0.0` | 面板监听地址 |
+| `web_port` | `7001` | 面板端口 |
+| `web_token` | `` | 面板访问令牌（空 = 无鉴权） |
 
 ### 客户端 `client.json`
 
@@ -208,6 +231,10 @@ sudo ./nptunnel service uninstall --role server
 | `name` | `default` | 客户端名称（服务端日志中显示） |
 | `reconnect_delay` | `3` | 断线重连间隔（秒） |
 | `tunnels` | — | 隧道列表，见下表 |
+| `web_enabled` | `true` | 是否启用监控面板 |
+| `web_addr` | `127.0.0.1` | 面板监听地址 |
+| `web_port` | `7002` | 面板端口 |
+| `web_token` | `` | 面板访问令牌（空 = 无鉴权） |
 
 ### 隧道 `tunnels[]`
 
@@ -240,6 +267,8 @@ nptunnel/
 │   ├── server/                # 服务端实现（TCP 代理、UDP 中继）
 │   ├── client/                # 客户端实现（自动重连、隧道转发）
 │   ├── service/               # 服务模式（systemd / Windows 服务管理）
+│   ├── web/                   # 内置 Web 监控面板（API + 嵌入页面）
+│   ├── version/               # 版本号常量
 │   └── logging/               # 分级日志（支持重定向到文件）
 ├── configs/                   # 示例配置
 ├── build.bat                  # Windows 构建脚本
@@ -254,6 +283,11 @@ nptunnel/
 - 本工具用于合法用途（个人 NAS 访问、远程办公等），请遵守相关法律法规。
 
 ## 更新日志
+
+### v0.2.1 (2026-08-27)
+- 新增内置 Web 监控面板：服务端 / 客户端各一个，实时监控隧道流量、连接状态与运行信息，表单化编辑配置并保存后自动重启，支持一键重启
+- 面板鉴权：`web_token` 可选的访问令牌（服务端面板默认 `0.0.0.0:7001`，客户端 `127.0.0.1:7002`）
+- 隧道流量 / 连接 / UDP 会话计数与统计接口
 
 ### v0.2.0 (2026-08-27)
 - 新增服务模式：`nptunnel service install|uninstall|start|stop|restart|status|run`，支持 Linux systemd 与 Windows 服务，配置缺失自动生成

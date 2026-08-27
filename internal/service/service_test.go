@@ -2,7 +2,9 @@ package service
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,6 +116,7 @@ func TestLoadRole(t *testing.T) {
 	writeTestJSON(t, srvPath, map[string]any{
 		"token": "test-token", "bind_addr": "127.0.0.1", "bind_port": port,
 		"heartbeat_interval": 10, "heartbeat_timeout": 30,
+		"web_enabled": false,
 	})
 	p, err := loadRole(RoleServer, srvPath)
 	if err != nil {
@@ -138,6 +141,7 @@ func TestLoadRole(t *testing.T) {
 		"server_addr": "127.0.0.1", "server_port": 1, "token": "test-token",
 		"name": "test", "reconnect_delay": 1,
 		"heartbeat_interval": 10, "heartbeat_timeout": 30,
+		"web_enabled": false,
 	})
 	p2, err := loadRole(RoleClient, cliPath)
 	if err != nil {
@@ -154,6 +158,53 @@ func TestLoadRole(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("client 停止超时")
+	}
+}
+
+// TestNewRoleProcWithPanel 验证 NewRoleProc 接线：开启面板后 /api/status 返回角色信息。
+func TestNewRoleProcWithPanel(t *testing.T) {
+	dir := t.TempDir()
+	port := freePort(t)
+	webPort := freePort(t)
+	srvPath := filepath.Join(dir, "server.json")
+	writeTestJSON(t, srvPath, map[string]any{
+		"token": "test-token", "bind_addr": "127.0.0.1", "bind_port": port,
+		"heartbeat_interval": 10, "heartbeat_timeout": 30,
+		"web_enabled": true, "web_addr": "127.0.0.1", "web_port": webPort,
+	})
+	p, err := NewRoleProc(RoleServer, srvPath)
+	if err != nil {
+		t.Fatalf("NewRoleProc 失败: %v", err)
+	}
+	runErr := make(chan error, 1)
+	go func() { runErr <- p.Run() }()
+
+	url := fmt.Sprintf("http://127.0.0.1:%d/api/status", webPort)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := http.Get(url)
+		if err == nil {
+			var m map[string]any
+			if json.NewDecoder(resp.Body).Decode(&m) == nil && m["role"] == "server" {
+				resp.Body.Close()
+				break
+			}
+			resp.Body.Close()
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("面板未就绪")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	p.Stop()
+	select {
+	case err := <-runErr:
+		if err != nil {
+			t.Fatalf("server stop 后返回错误: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("server 停止超时")
 	}
 }
 

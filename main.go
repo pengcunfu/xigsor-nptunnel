@@ -16,14 +16,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"nptunnel/internal/client"
-	"nptunnel/internal/config"
 	"nptunnel/internal/logging"
-	"nptunnel/internal/server"
 	"nptunnel/internal/service"
+	"nptunnel/internal/version"
 )
-
-const version = "0.2.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -38,7 +34,7 @@ func main() {
 	case "service":
 		os.Exit(runService(os.Args[2:]))
 	case "version", "-v", "--version":
-		fmt.Printf("nptunnel %s\n", version)
+		fmt.Printf("nptunnel %s\n", version.Version)
 	case "help", "-h", "--help":
 		usage()
 	default:
@@ -96,22 +92,28 @@ func runServer(args []string) int {
 	}
 	fs.Parse(args)
 
-	cfg := config.DefaultServer()
-	if err := cfg.Load(*cfgPath); err != nil {
+	proc, err := service.NewRoleProc(service.RoleServer, *cfgPath)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
 		return 1
 	}
-	logging.SetLevel(cfg.LogLevel)
-
-	srv := server.New(cfg)
 	runErr := make(chan error, 1)
-	go func() { runErr <- srv.Run() }()
+	go func() { runErr <- proc.Run() }()
 
-	waitSignal()
-	srv.Shutdown()
-	if err := <-runErr; err != nil {
-		logging.Errorf("服务端退出: %v", err)
-		return 1
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	select {
+	case <-sigCh:
+		proc.Stop()
+		if err := <-runErr; err != nil {
+			logging.Errorf("服务端退出: %v", err)
+			return 1
+		}
+	case err := <-runErr:
+		if err != nil {
+			logging.Errorf("服务端退出: %v", err)
+			return 1
+		}
 	}
 	logging.Infof("服务端已停止")
 	return 0
@@ -127,22 +129,26 @@ func runClient(args []string) int {
 	}
 	fs.Parse(args)
 
-	cfg := config.DefaultClient()
-	if err := cfg.Load(*cfgPath); err != nil {
+	proc, err := service.NewRoleProc(service.RoleClient, *cfgPath)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
 		return 1
 	}
-	logging.SetLevel(cfg.LogLevel)
+	runErr := make(chan error, 1)
+	go func() { runErr <- proc.Run() }()
 
-	cli := client.New(cfg)
-	go func() {
-		if err := cli.Run(); err != nil {
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	select {
+	case <-sigCh:
+		proc.Stop()
+		<-runErr
+	case err := <-runErr:
+		if err != nil {
 			logging.Errorf("客户端退出: %v", err)
-			os.Exit(1)
+			return 1
 		}
-	}()
-
-	waitSignal()
+	}
 	return 0
 }
 
@@ -230,9 +236,3 @@ func printStatus(st *service.Status) {
 	}
 }
 
-// waitSignal 阻塞直至收到中断或终止信号。
-func waitSignal() {
-	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
-	<-ch
-}

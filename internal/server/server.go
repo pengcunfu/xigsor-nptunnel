@@ -9,6 +9,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"nptunnel/internal/config"
@@ -30,19 +31,24 @@ const (
 // Server 是 nptunnel 服务端。
 type Server struct {
 	cfg      *config.ServerConfig
+	cfgPath  string // 配置路径（监控面板展示用）
 	listener net.Listener
 	mu       sync.Mutex
 	clients  map[string]*Client
 }
 
+// SetConfigPath 记录配置文件的绝对路径（供监控面板展示）。
+func (s *Server) SetConfigPath(path string) { s.cfgPath = path }
+
 // Client 代表一个已连接的客户端及其隧道。
 type Client struct {
-	name      string
-	conn      *protocol.ControlConn
-	tunnelsMu sync.Mutex
-	tunnels   map[string]*Tunnel
-	closeOnce sync.Once
-	done      chan struct{}
+	name        string
+	conn        *protocol.ControlConn
+	connectedAt time.Time // 连接建立时间（插入 clients 前设置）
+	tunnelsMu   sync.Mutex
+	tunnels     map[string]*Tunnel
+	closeOnce   sync.Once
+	done        chan struct{}
 }
 
 // Close 关闭客户端及其全部隧道（幂等）。
@@ -85,6 +91,12 @@ type Tunnel struct {
 	udpByAddr   map[string]uint32 // 用户源地址 -> sessionID
 	udpLastSeen map[uint32]time.Time
 	udpNext     uint32
+
+	// 监控统计
+	stats       protocol.FlowStats // TCP 数据连接字节计数（AB=用户→内网，BA=内网→用户）
+	udpBytesIn  atomic.Int64       // UDP 用户→内网字节数
+	udpBytesOut atomic.Int64       // UDP 内网→用户字节数
+	activeConns atomic.Int64       // TCP 当前活跃数据连接数
 }
 
 // New 创建服务端实例。
@@ -194,10 +206,11 @@ func (s *Server) serveClient(conn net.Conn, hello *protocol.Message) {
 		s.mu.Lock()
 	}
 	client := &Client{
-		name:    hello.Name,
-		conn:    cc,
-		tunnels: make(map[string]*Tunnel),
-		done:    make(chan struct{}),
+		name:        hello.Name,
+		conn:        cc,
+		connectedAt: time.Now(),
+		tunnels:     make(map[string]*Tunnel),
+		done:        make(chan struct{}),
 	}
 	s.clients[hello.Name] = client
 	s.mu.Unlock()

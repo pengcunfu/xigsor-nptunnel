@@ -136,14 +136,21 @@ def build_binary(arch, binary_path):
 # ---------------------------------------------------------------------------
 # 步骤 2：准备服务端配置（缺失 token 时自动生成强随机令牌）
 # ---------------------------------------------------------------------------
-def prepare_config(config_path, token):
-    """返回 (本地临时配置文件路径, 生效的 token)。"""
+def prepare_config(config_path, token, preserve=None):
+    """返回 (本地临时配置文件路径, 生效的 token, 生效的 bind_port, 面板配置 dict)。
+
+    preserve 为重生成时的远端配置 dict（含 web_* 字段），避免重部署丢面板配置。
+    """
     defaults = {
         "bind_addr": "0.0.0.0",
         "bind_port": 7000,
         "heartbeat_interval": 10,
         "heartbeat_timeout": 30,
         "log_level": "info",
+        "web_enabled": True,
+        "web_addr": "0.0.0.0",
+        "web_port": 7001,
+        "web_token": "",
     }
     cfg = dict(defaults)
 
@@ -151,6 +158,11 @@ def prepare_config(config_path, token):
         with open(config_path, encoding="utf-8") as f:
             user_cfg = json.load(f)
         cfg.update(user_cfg)
+    elif preserve:
+        # 未提供本地配置时，保留远端已有 web_* 配置（面板 token / 端口等）
+        for k in ("web_enabled", "web_addr", "web_port", "web_token"):
+            if k in preserve and preserve[k] is not None and preserve[k] != "":
+                cfg[k] = preserve[k]
 
     if token:
         cfg["token"] = token
@@ -163,7 +175,10 @@ def prepare_config(config_path, token):
     fd, tmp_path = tempfile.mkstemp(suffix="-server.json", prefix="nptunnel-")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
-    return tmp_path, cfg["token"], cfg["bind_port"]
+    return tmp_path, cfg["token"], cfg["bind_port"], {
+        "web_enabled": cfg.get("web_enabled"),
+        "web_port": cfg.get("web_port"),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -216,15 +231,15 @@ def upload(ssh, local_path, remote_path):
         sftp.close()
 
 
-def remote_token(ssh, conf_path):
-    """读取远端 server.json 中的 token；文件不存在或解析失败返回 None。"""
+def remote_config(ssh, conf_path):
+    """读取远端 server.json 配置 dict；文件不存在或解析失败返回 {}。"""
     _, out = run_remote(ssh, f"cat {conf_path} 2>/dev/null || true", quiet=True)
     if not out:
-        return None
+        return {}
     try:
-        return json.loads(out).get("token") or None
+        return json.loads(out) or {}
     except Exception:
-        return None
+        return {}
 
 
 def start_nohup(ssh, bin_path, conf_path, workdir):
@@ -269,24 +284,25 @@ WantedBy=multi-user.target
     return True
 
 
-def verify(ssh, bind_port):
+def verify(ssh, ports):
     log("==> 校验部署结果")
     _, out = run_remote(ssh, "pgrep -af 'nptunnel server' || true", quiet=True)
     if out:
         log("   进程：\n   " + out.replace("\n", "\n   "))
     else:
         log("   [警告] 未发现 nptunnel server 进程！")
-    _, out = run_remote(
-        ssh,
-        f"ss -tlnp 2>/dev/null | grep -E ':{bind_port}\\b' "
-        f"|| netstat -tlnp 2>/dev/null | grep -E ':{bind_port}\\b' "
-        f"|| echo NOT_FOUND",
-        quiet=True,
-    )
-    if "NOT_FOUND" not in out:
-        log(f"   端口 {bind_port} 正在监听：\n   " + out.replace("\n", "\n   "))
-    else:
-        log(f"   [警告] 未检测到端口 {bind_port} 监听（可能尚未就绪，请稍后检查日志）")
+    for port in ports:
+        _, out = run_remote(
+            ssh,
+            f"ss -tlnp 2>/dev/null | grep -E ':{port}\\b' "
+            f"|| netstat -tlnp 2>/dev/null | grep -E ':{port}\\b' "
+            f"|| echo NOT_FOUND",
+            quiet=True,
+        )
+        if "NOT_FOUND" not in out:
+            log(f"   端口 {port} 正在监听：\n   " + out.replace("\n", "\n   "))
+        else:
+            log(f"   [警告] 未检测到端口 {port} 监听（可能尚未就绪，请稍后检查日志）")
 
 
 def main():
@@ -339,9 +355,11 @@ def main():
             remote_bin = f"{bin_dir}/nptunnel"
             remote_conf = f"{conf_dir}/server.json"
 
-            # 未显式指定 token 时复用远端已有 token，避免重部署导致现有客户端失联
-            token = cfg["token"] or remote_token(ssh, remote_conf)
-            tmp_conf, final_token, bind_port = prepare_config(cfg["config"], token)
+            # 复用远端已有 token 与 web_* 配置，避免重部署导致客户端失联 / 面板配置丢失
+            remote_cfg = remote_config(ssh, remote_conf)
+            token = cfg["token"] or (remote_cfg.get("token") or None)
+            tmp_conf, final_token, bind_port, web_cfg = prepare_config(
+                cfg["config"], token, preserve=remote_cfg)
 
             log("==> 上传二进制与配置")
             run_remote(ssh, f"mkdir -p {bin_dir} {conf_dir}")
@@ -361,7 +379,10 @@ def main():
                 log(f"==> 环境：{mode}，改用 nohup 启动")
                 start_nohup(ssh, remote_bin, remote_conf, conf_dir)
 
-            verify(ssh, bind_port)
+            ports = [bind_port]
+            if web_cfg.get("web_enabled"):
+                ports.append(web_cfg["web_port"])
+            verify(ssh, ports)
         finally:
             ssh.close()
     finally:
@@ -372,6 +393,8 @@ def main():
     log("\n========== 部署完成 ==========")
     log(f"  服务端地址 : {host}:{bind_port}")
     log(f"  token      : {final_token}")
+    if web_cfg.get("web_enabled"):
+        log(f"  监控面板   : http://{host}:{web_cfg['web_port']}/")
     log("")
     log("客户端配置 client.json 参考：")
     log(f'  {{ "server_addr": "{host}", "server_port": {bind_port}, "token": "{final_token}", ... }}')

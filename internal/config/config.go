@@ -24,6 +24,12 @@ type ServerConfig struct {
 	HeartbeatInterval int    `json:"heartbeat_interval"` // 秒
 	HeartbeatTimeout  int    `json:"heartbeat_timeout"`  // 秒
 	LogLevel          string `json:"log_level"`
+
+	// Web 监控面板
+	WebEnabled bool   `json:"web_enabled"`
+	WebAddr    string `json:"web_addr"`
+	WebPort    int    `json:"web_port"`
+	WebToken   string `json:"web_token"` // 面板访问令牌（空 = 无鉴权）
 }
 
 // DefaultServer 返回服务端默认配置。
@@ -35,6 +41,10 @@ func DefaultServer() *ServerConfig {
 		HeartbeatInterval: 10,
 		HeartbeatTimeout:  30,
 		LogLevel:          "info",
+		WebEnabled:        true,
+		WebAddr:           "0.0.0.0",
+		WebPort:           7001,
+		WebToken:          "",
 	}
 }
 
@@ -62,6 +72,26 @@ func (c *ServerConfig) validate() error {
 	if err := validateHeartbeat(c.HeartbeatInterval, c.HeartbeatTimeout); err != nil {
 		return err
 	}
+	if err := validateWeb(c.WebEnabled, c.WebAddr, c.WebPort, c.BindPort); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateWeb 校验监控面板字段；port 不得与业务端口（rolePort）相同。
+func validateWeb(enabled bool, addr string, port, rolePort int) error {
+	if !enabled {
+		return nil
+	}
+	if port <= 0 || port > 65535 {
+		return fmt.Errorf("无效的 web_port: %d", port)
+	}
+	if addr == "" {
+		return fmt.Errorf("web_addr 不能为空")
+	}
+	if port == rolePort {
+		return fmt.Errorf("web_port 不能与业务端口相同: %d", port)
+	}
 	return nil
 }
 
@@ -76,6 +106,12 @@ type ClientConfig struct {
 	HeartbeatTimeout  int            `json:"heartbeat_timeout"`
 	Tunnels           []TunnelConfig `json:"tunnels"`
 	LogLevel          string         `json:"log_level"`
+
+	// Web 监控面板
+	WebEnabled bool   `json:"web_enabled"`
+	WebAddr    string `json:"web_addr"`
+	WebPort    int    `json:"web_port"`
+	WebToken   string `json:"web_token"` // 面板访问令牌（空 = 无鉴权）
 }
 
 // DefaultClient 返回客户端默认配置。
@@ -89,6 +125,10 @@ func DefaultClient() *ClientConfig {
 		HeartbeatInterval: 10,
 		HeartbeatTimeout:  30,
 		LogLevel:          "info",
+		WebEnabled:        true,
+		WebAddr:           "127.0.0.1",
+		WebPort:           7002,
+		WebToken:          "",
 	}
 }
 
@@ -136,7 +176,10 @@ func (c *ClientConfig) validate() error {
 			t.LocalIP = "127.0.0.1"
 		}
 	}
-	return validateHeartbeat(c.HeartbeatInterval, c.HeartbeatTimeout)
+	if err := validateHeartbeat(c.HeartbeatInterval, c.HeartbeatTimeout); err != nil {
+		return err
+	}
+	return validateWeb(c.WebEnabled, c.WebAddr, c.WebPort, c.ServerPort)
 }
 
 // validateHeartbeat 校验心跳参数合法性。

@@ -134,6 +134,33 @@ func TestEndToEndTCP(t *testing.T) {
 		t.Fatalf("回显不匹配: got %q want %q", got, payload)
 	}
 	t.Logf("TCP 隧道回显正确: %q", got)
+
+	// 统计断言：关闭连接后活跃连接应归零，字节计数应为往返各 payload 长度。
+	conn.Close()
+	want := int64(len(payload))
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		ts := srv.Stats().Clients[0].Tunnels[0]
+		if ts.ActiveConns == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("活跃连接未归零: %d", ts.ActiveConns)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	ts := srv.Stats().Clients[0].Tunnels[0]
+	if ts.BytesIn != want || ts.BytesOut != want {
+		t.Errorf("服务端隧道字节计数异常: in=%d out=%d want=%d", ts.BytesIn, ts.BytesOut, want)
+	}
+	cst := cli.Stats()
+	if !cst.Connected || len(cst.Tunnels) != 1 {
+		t.Errorf("客户端统计异常: connected=%v tunnels=%d", cst.Connected, len(cst.Tunnels))
+	}
+	cts := cst.Tunnels[0]
+	if cts.BytesIn != want || cts.BytesOut != want {
+		t.Errorf("客户端隧道字节计数异常: in=%d out=%d want=%d", cts.BytesIn, cts.BytesOut, want)
+	}
 }
 
 // TestEndToEndUDP 验证 UDP 隧道端到端转发。
@@ -184,6 +211,17 @@ func TestEndToEndUDP(t *testing.T) {
 				t.Fatalf("UDP 回显不匹配: got %q want %q", got[:n], payload)
 			}
 			t.Logf("UDP 隧道回显正确: %q", got[:n])
+
+			// 统计断言：UDP 往返计数至少为 payload 长度（探测可能多次往返）。
+			want := int64(len(payload))
+			sts := srv.Stats().Clients[0].Tunnels[0]
+			if sts.BytesIn < want || sts.BytesOut < want {
+				t.Errorf("服务端 UDP 字节计数异常: in=%d out=%d want>=%d", sts.BytesIn, sts.BytesOut, want)
+			}
+			cts := cli.Stats().Tunnels[0]
+			if cts.BytesIn < want || cts.BytesOut < want {
+				t.Errorf("客户端 UDP 字节计数异常: in=%d out=%d want>=%d", cts.BytesIn, cts.BytesOut, want)
+			}
 			return
 		}
 		if time.Now().After(deadline) {

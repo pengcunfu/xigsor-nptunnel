@@ -22,5 +22,9 @@
       "remote_port": 5353
     }
   ],
-  "log_level": "info"
+  "log_level": "info",
+  "web_enabled": true,
+  "web_addr": "127.0.0.1",
+  "web_port": 7002,
+  "web_token": ""
 }

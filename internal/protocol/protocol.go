@@ -252,27 +252,5 @@ func TuneConn(conn net.Conn) net.Conn {
 	return conn
 }
 
-// Pipe 在 a 与 b 之间双向转发数据，任一端关闭时关闭另一端并阻塞至两端结束。
-// 使用较大的拷贝缓冲区提升吞吐（Linux 下底层仍走 splice 零拷贝）。
-func Pipe(a, b net.Conn) {
-	var once sync.Once
-	closeBoth := func() {
-		once.Do(func() {
-			a.Close()
-			b.Close()
-		})
-	}
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		defer closeBoth()
-		io.CopyBuffer(a, b, make([]byte, copyBufferSize))
-	}()
-	go func() {
-		defer wg.Done()
-		defer closeBoth()
-		io.CopyBuffer(b, a, make([]byte, copyBufferSize))
-	}()
-	wg.Wait()
-}
+// Pipe 在 a 与 b 之间双向转发数据（不计数，保留 Linux splice 零拷贝快路径）。
+func Pipe(a, b net.Conn) { pipe(a, b, nil) }

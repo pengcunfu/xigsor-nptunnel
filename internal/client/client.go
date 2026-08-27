@@ -31,15 +31,26 @@ const (
 // Client 是 nptunnel 客户端。
 type Client struct {
 	cfg *config.ClientConfig
+	// configPath 是配置文件的绝对路径（监控面板展示用）。
+	configPath string
 
 	mu          sync.Mutex
 	udpSessions map[string]map[uint32]*udpSession // 隧道名 -> sessionID -> 会话
 	udpRelays   map[string]*udpRelayState         // 隧道名 -> 中继状态
 
+	// 监控统计
+	statsMu        sync.Mutex
+	tcpStats       map[string]*tunnelStats // 隧道名 -> 流量统计（TCP 按需创建）
+	reconnectCount atomic.Int64            // 累计重连次数
+	connectedAt    atomic.Int64            // 最近连接建立时间（unix nano），0 = 未连接
+
 	stopCh   chan struct{}
 	stopOnce sync.Once
 	sess     *session // 当前会话（供 Stop 快速断开）
 }
+
+// SetConfigPath 记录配置文件的绝对路径（供监控面板展示）。
+func (c *Client) SetConfigPath(path string) { c.configPath = path }
 
 // session 表示一次连接会话（一次成功握手到断开）。
 type session struct {
@@ -68,6 +79,7 @@ func New(cfg *config.ClientConfig) *Client {
 		cfg:         cfg,
 		udpSessions: make(map[string]map[uint32]*udpSession),
 		udpRelays:   make(map[string]*udpRelayState),
+		tcpStats:    make(map[string]*tunnelStats),
 		stopCh:      make(chan struct{}),
 	}
 }
@@ -113,6 +125,7 @@ func (c *Client) Run() error {
 			delay = 3 * time.Second
 		}
 		logging.Infof("%v 后重新连接...", delay)
+		c.reconnectCount.Add(1)
 		time.Sleep(delay)
 	}
 }
@@ -159,6 +172,7 @@ func (c *Client) runOnce() error {
 		conn.Close()
 		return ErrAuthFailed
 	}
+	c.connectedAt.Store(time.Now().UnixNano())
 
 	sess := &session{cc: cc, stop: make(chan struct{})}
 	c.mu.Lock()
@@ -170,6 +184,7 @@ func (c *Client) runOnce() error {
 			c.sess = nil
 		}
 		c.mu.Unlock()
+		c.connectedAt.Store(0)
 	}()
 	logging.Infof("已连接服务端 %s，注册 %d 个隧道", addr, len(c.cfg.Tunnels))
 

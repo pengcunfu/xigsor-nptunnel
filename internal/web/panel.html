@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>nptunnel 监控面板</title>
+<style>
+  /* 默认浅色主题 */
+  :root{
+    --bg:#ffffff; --panel:#f4f6fa; --panel2:#e9eef5; --line:#d9e1ec;
+    --text:#1b2434; --muted:#5a6a84; --accent:#2f7fe0; --ok:#16986a; --warn:#d99000; --err:#d64747;
+  }
+  :root[data-theme="dark"]{
+    --bg:#0f1420; --panel:#171e2e; --panel2:#1d2740; --line:#2a3550;
+    --text:#d7e0ef; --muted:#8b98b5; --accent:#4d9fff; --ok:#3ecf8e; --warn:#f5b942; --err:#f26d6d;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;padding:20px;max-width:1100px;margin:0 auto}
+  header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+  header h1{font-size:22px;font-weight:700}
+  header .role{color:var(--accent);font-size:14px;border:1px solid var(--accent);border-radius:20px;padding:2px 12px}
+  header .sub{color:var(--muted);font-size:13px}
+  #connDot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--muted);margin-right:6px}
+  #connDot.ok{background:var(--ok)} #connDot.err{background:var(--err)}
+  nav{display:flex;gap:8px;margin-bottom:16px}
+  nav button{background:var(--panel);color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:8px 18px;cursor:pointer;font-size:14px}
+  nav button:hover{color:var(--text)}
+  nav button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .tab{display:none}
+  .tab.active{display:block}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px}
+  .stat .k{color:var(--muted);font-size:12px}
+  .stat .v{font-size:18px;font-weight:600;margin-top:2px;word-break:break-all}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600}
+  tr:hover td{background:rgba(255,255,255,.02)}
+  .badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px}
+  .badge.tcp{background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent)}
+  .badge.udp{background:color-mix(in srgb, var(--ok) 14%, transparent);color:var(--ok)}
+  .badge.up{background:color-mix(in srgb, var(--ok) 14%, transparent);color:var(--ok)}
+  .badge.down{background:color-mix(in srgb, var(--err) 14%, transparent);color:var(--err)}
+  h2{font-size:16px;margin-bottom:12px;color:var(--accent)}
+  .row{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+  .row label{width:150px;color:var(--muted);flex-shrink:0}
+  .row input[type=text],.row input[type=password],.row input[type=number],.row select{flex:1;min-width:200px;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:8px 10px}
+  .row input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+  .row small{color:var(--muted);width:100%;padding-left:158px}
+  button.primary{background:var(--accent);color:#fff;border:none;border-radius:8px;padding:10px 22px;cursor:pointer;font-size:14px}
+  button.primary:hover{filter:brightness(1.1)}
+  button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:8px 16px;cursor:pointer}
+  button.ghost:hover{color:var(--text)}
+  button.danger{background:transparent;color:var(--err);border:1px solid var(--err);border-radius:8px;padding:8px 16px;cursor:pointer}
+  #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 20px;display:none;max-width:80%;box-shadow:0 4px 20px rgba(0,0,0,.4);z-index:99}
+  #toast.err{border-color:var(--err);color:var(--err)}
+  #toast.ok{border-color:var(--ok);color:var(--ok)}
+  .tunnel-rows .trow{display:grid;grid-template-columns:1fr 90px 1fr 100px 100px 70px;gap:8px;margin-bottom:8px}
+  .tunnel-rows input,.tunnel-rows select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:6px;padding:7px 9px}
+  .empty{color:var(--muted);text-align:center;padding:30px}
+</style>
+</head>
+<body>
+<header>
+  <h1>nptunnel <span class="role" id="roleLabel">…</span></h1>
+  <div class="sub"><span id="connDot"></span>版本 <span id="ver">-</span> · 运行 <span id="uptime">-</span> · <span id="pidText">-</span></div>
+  <button class="ghost" id="themeBtn" onclick="toggleTheme()">深色</button>
+  <button class="ghost" style="margin-left:auto" onclick="doRestart()">重启</button>
+</header>
+<nav>
+  <button data-tab="overview" class="active" onclick="switchTab('overview')">概览</button>
+  <button data-tab="clients" id="clientsTab" style="display:none" onclick="switchTab('clients')">客户端</button>
+  <button data-tab="tunnels" onclick="switchTab('tunnels')">隧道</button>
+  <button data-tab="config" onclick="switchTab('config');openConfig()">配置</button>
+</nav>
+
+<main>
+  <section id="tab-overview" class="tab active">
+    <div class="grid" id="overviewGrid"></div>
+  </section>
+
+  <section id="tab-clients" class="tab">
+    <div class="card"><div id="clientsBody"><div class="empty">暂无客户端</div></div></div>
+  </section>
+
+  <section id="tab-tunnels" class="tab">
+    <div class="card"><div id="tunnelsBody"><div class="empty">暂无隧道</div></div></div>
+  </section>
+
+  <section id="tab-config" class="tab">
+    <div class="card" id="configBody"><div class="empty">正在加载配置…</div></div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+"use strict";
+let token = localStorage.getItem('nptunnel_token') || new URLSearchParams(location.search).get('token') || '';
+if (!localStorage.getItem('nptunnel_token') && token) localStorage.setItem('nptunnel_token', token);
+let state = { role: null, status: null, cfg: null, tunnels: [] };
+
+/* ---------- 主题（默认浅色，选择记忆在 localStorage） ---------- */
+function applyTheme(t){
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('nptunnel_theme', t);
+  const b = $('themeBtn');
+  if(b) b.textContent = (t === 'dark') ? '浅色' : '深色';
+}
+function toggleTheme(){
+  const cur = document.documentElement.dataset.theme || 'light';
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
+}
+applyTheme(localStorage.getItem('nptunnel_theme') || 'light');
+
+/* ---------- 通用 ---------- */
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fmtBytes(n){
+  n=Number(n)||0;
+  if(n<1024) return n+' B';
+  if(n<1048576) return (n/1024).toFixed(1)+' KB';
+  if(n<1073741824) return (n/1048576).toFixed(1)+' MB';
+  return (n/1073741824).toFixed(2)+' GB';
+}
+function fmtUptime(s){
+  s=Math.floor(Number(s)||0);
+  const d=Math.floor(s/86400), h=Math.floor(s%86400/3600), m=Math.floor(s%3600/60);
+  if(d>0) return d+'天'+h+'时';
+  if(h>0) return h+'时'+m+'分';
+  if(m>0) return m+'分'+(s%60)+'秒';
+  return s+'秒';
+}
+function fmtTime(iso){ if(!iso) return '-'; const d=new Date(iso); return d.toLocaleString('zh-CN'); }
+let toastTimer=null;
+function toast(msg, type){
+  const t=$('toast');
+  t.textContent=msg; t.className=type==='err'?'err':type==='ok'?'ok':'';
+  t.style.display='block';
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{t.style.display='none';}, 4000);
+}
+function switchTab(name){
+  document.querySelectorAll('.tab').forEach(el=>el.classList.remove('active'));
+  $('tab-'+name).classList.add('active');
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active', b.dataset.tab===name));
+}
+
+/* ---------- 鉴权请求 ---------- */
+async function api(path, opts){
+  opts = opts||{};
+  const headers = Object.assign({'X-Panel-Token': token}, opts.headers||{});
+  const res = await fetch(path, Object.assign({}, opts, {headers}));
+  if(res.status===401){
+    const t = prompt('请输入面板访问令牌：');
+    if(t){ token=t; localStorage.setItem('nptunnel_token', t); return api(path, opts); }
+    return null;
+  }
+  return res;
+}
+
+/* ---------- 状态 ---------- */
+async function loadStatus(){
+  const res = await api('/api/status');
+  if(!res) return;
+  if(!res.ok){ $('connDot').className='err'; toast('获取状态失败 ('+res.status+')','err'); return; }
+  const data = await res.json();
+  const roleChanged = state.role !== data.role;
+  state.role = data.role;
+  state.status = data;
+  renderHeader(data);
+  renderOverview(data);
+  renderClients(data);
+  renderTunnels(data);
+  if(roleChanged) switchTab('overview');
+}
+function renderHeader(d){
+  $('roleLabel').textContent = d.role==='server' ? '服务端' : '客户端';
+  $('ver').textContent = d.version||'-';
+  $('uptime').textContent = fmtUptime(d.uptime_seconds);
+  $('pidText').textContent = 'PID '+d.pid + ' · ' + d.hostname;
+  const dot=$('connDot');
+  if(d.role==='client'){ dot.className = d.connected ? 'ok':'err'; dot.title = d.connected?'已连接':'未连接'; }
+  else { dot.className='ok'; dot.title='运行中'; }
+  $('clientsTab').style.display = d.role==='server' ? '' : 'none';
+}
+function renderOverview(d){
+  const items = [
+    ['角色', d.role==='server'?'服务端':'客户端'],
+    ['版本', d.version||'-'],
+    ['运行时长', fmtUptime(d.uptime_seconds)],
+    ['启动时间', fmtTime(d.started_at)],
+    ['Go 版本', d.go_version||'-'],
+    ['Goroutines', d.goroutines],
+    ['内存(堆/系统)', fmtBytes(d.mem_alloc_bytes)+' / '+fmtBytes(d.mem_sys_bytes)],
+    ['CPU 核数', d.num_cpu],
+    ['系统/架构', (d.os||'-')+'/'+(d.arch||'-')],
+    ['PID', d.pid],
+    ['主机名', d.hostname||'-'],
+    ['配置路径', d.config_path||'-'],
+  ];
+  if(d.role==='server'){
+    items.push(['控制端口', (d.bind_addr||'-')+':'+d.bind_port]);
+    items.push(['在线客户端', (d.clients||[]).length]);
+    let tin=0,tout=0;
+    (d.clients||[]).forEach(c=>(c.tunnels||[]).forEach(t=>{tin+=t.bytes_in||0;tout+=t.bytes_out||0;}));
+    items.push(['总流量(进/出)', fmtBytes(tin)+' / '+fmtBytes(tout)]);
+  }else{
+    items.push(['服务端', (d.server_addr||'-')+':'+d.server_port]);
+    items.push(['连接状态', d.connected?'<span class="badge up">已连接</span>':'<span class="badge down">未连接</span>']);
+    items.push(['重连次数', d.reconnect_count]);
+  }
+  $('overviewGrid').innerHTML = items.map(([k,v])=>`<div class="stat"><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`).join('');
+}
+
+/* ---------- 客户端（server） ---------- */
+function renderClients(d){
+  if(d.role!=='server') return;
+  const clients = d.clients||[];
+  if(!clients.length){ $('clientsBody').innerHTML='<div class="empty">暂无在线客户端</div>'; return; }
+  $('clientsBody').innerHTML = clients.map(c=>`
+    <h2>${esc(c.name)} <small style="color:var(--muted);font-weight:400">连接于 ${fmtTime(c.connected_at)}</small></h2>
+    <table><thead><tr><th>隧道</th><th>类型</th><th>远端端口</th><th>下行(用户→内网)</th><th>上行(内网→用户)</th><th>活跃连接</th><th>UDP会话</th></tr></thead><tbody>
+    ${(c.tunnels||[]).map(t=>`<tr>
+      <td>${esc(t.name)}</td><td><span class="badge ${esc(t.type)}">${esc(t.type)}</span></td>
+      <td>${t.remote_port}</td><td>${fmtBytes(t.bytes_in)}</td><td>${fmtBytes(t.bytes_out)}</td>
+      <td>${t.active_connections}</td><td>${t.udp_sessions}</td></tr>`).join('')||'<tr><td colspan="7">无隧道</td></tr>'}
+    </tbody></table>`).join('');
+}
+
+/* ---------- 隧道 ---------- */
+function renderTunnels(d){
+  let tunnels=[];
+  if(d.role==='server'){
+    (d.clients||[]).forEach(c=>(c.tunnels||[]).forEach(t=>tunnels.push(Object.assign({client:c.name},t))));
+  }else{
+    tunnels=(d.tunnels||[]).map(t=>Object.assign({client:'本机'},t));
+  }
+  if(!tunnels.length){ $('tunnelsBody').innerHTML='<div class="empty">暂无隧道</div>'; return; }
+  $('tunnelsBody').innerHTML = `<table><thead><tr><th>客户端</th><th>隧道</th><th>类型</th><th>目标</th><th>下行(用户→内网)</th><th>上行(内网→用户)</th><th>活跃连接</th><th>UDP会话</th></tr></thead><tbody>
+    ${tunnels.map(t=>`<tr>
+      <td>${esc(t.client)}</td><td>${esc(t.name)}</td><td><span class="badge ${esc(t.type)}">${esc(t.type)}</span></td>
+      <td>${d.role==='server'?(':'+t.remote_port):esc(t.local_addr||'-')}</td>
+      <td>${fmtBytes(t.bytes_in)}</td><td>${fmtBytes(t.bytes_out)}</td>
+      <td>${t.active_connections}</td><td>${t.udp_sessions}</td></tr>`).join('')}
+    </tbody></table>`;
+}
+
+/* ---------- 配置（表单化） ---------- */
+const FIELD_SCHEMA = {
+  server:[
+    {key:'bind_addr',label:'控制监听地址',type:'text'},
+    {key:'bind_port',label:'控制监听端口',type:'number'},
+    {key:'token',label:'认证令牌',type:'password'},
+    {key:'heartbeat_interval',label:'心跳间隔(秒)',type:'number'},
+    {key:'heartbeat_timeout',label:'心跳超时(秒)',type:'number'},
+    {key:'log_level',label:'日志级别',type:'select',options:['debug','info','warn','error']},
+    {key:'web_enabled',label:'启用监控面板',type:'checkbox'},
+    {key:'web_addr',label:'面板监听地址',type:'text'},
+    {key:'web_port',label:'面板端口',type:'number'},
+    {key:'web_token',label:'面板访问令牌',type:'password',hint:'留空/保持掩码则不变；清除需直接改配置文件'},
+  ],
+  client:[
+    {key:'server_addr',label:'服务端地址',type:'text'},
+    {key:'server_port',label:'服务端端口',type:'number'},
+    {key:'token',label:'认证令牌',type:'password'},
+    {key:'name',label:'客户端名称',type:'text'},
+    {key:'reconnect_delay',label:'重连间隔(秒)',type:'number'},
+    {key:'heartbeat_interval',label:'心跳间隔(秒)',type:'number'},
+    {key:'heartbeat_timeout',label:'心跳超时(秒)',type:'number'},
+    {key:'log_level',label:'日志级别',type:'select',options:['debug','info','warn','error']},
+    {key:'web_enabled',label:'启用监控面板',type:'checkbox'},
+    {key:'web_addr',label:'面板监听地址',type:'text'},
+    {key:'web_port',label:'面板端口',type:'number'},
+    {key:'web_token',label:'面板访问令牌',type:'password',hint:'留空/保持掩码则不变；清除需直接改配置文件'},
+  ],
+};
+function fieldInput(f, val){
+  val = val==null?'':val;
+  if(f.type==='checkbox'){
+    return `<input type="checkbox" data-key="${f.key}" ${val?'checked':''}>`;
+  }
+  if(f.type==='select'){
+    return `<select data-key="${f.key}">${f.options.map(o=>`<option value="${o}" ${o===val?'selected':''}>${o}</option>`).join('')}</select>`;
+  }
+  return `<input type="${f.type}" data-key="${f.key}" value="${esc(val)}">`;
+}
+async function openConfig(){
+  const res = await api('/api/config');
+  if(!res){ return; }
+  if(!res.ok){ $('configBody').innerHTML='<div class="empty">加载配置失败</div>'; toast('加载配置失败 ('+res.status+')','err'); return; }
+  state.cfg = await res.json();
+  state.tunnels = (state.cfg.tunnels||[]).slice();
+  renderConfigForm();
+}
+function renderConfigForm(){
+  const role = state.role;
+  const schema = FIELD_SCHEMA[role]||FIELD_SCHEMA.server;
+  const cfg = state.cfg||{};
+  const rows = schema.map(f=>`<div class="row">${f.type==='checkbox'?`<label>${esc(f.label)}</label>`+fieldInput(f,cfg[f.key]):`<label>${esc(f.label)}</label>`+fieldInput(f,cfg[f.key])}${f.hint?`<small>${esc(f.hint)}</small>`:''}</div>`).join('');
+  const tunnelsEditor = role==='client'
+    ? `<h2>隧道列表</h2>
+       <div class="tunnel-rows" id="tunnelRows"></div>
+       <button class="ghost" onclick="addTunnel()">＋ 添加隧道</button>`
+    : '';
+  $('configBody').innerHTML = `
+    <h2>运行配置</h2>
+    <div style="max-width:640px">${rows}</div>
+    ${tunnelsEditor}
+    <div class="row" style="margin-top:18px">
+      <button class="primary" onclick="saveConfig()">保存并重启</button>
+      <button class="ghost" onclick="openConfig()">重新加载</button>
+    </div>`;
+  renderTunnelRows();
+}
+function renderTunnelRows(){
+  const box = $('tunnelRows'); if(!box) return;
+  box.innerHTML = state.tunnels.map((t,i)=>`
+    <div class="trow">
+      <input data-i="${i}" data-k="name" placeholder="名称" value="${esc(t.name)}">
+      <select data-i="${i}" data-k="type">${['tcp','udp'].map(o=>`<option ${o===t.type?'selected':''}>${o}</option>`).join('')}</select>
+      <input data-i="${i}" data-k="local_ip" placeholder="本地IP" value="${esc(t.local_ip||'127.0.0.1')}">
+      <input data-i="${i}" data-k="local_port" placeholder="本地端口" type="number" value="${esc(t.local_port||'')}">
+      <input data-i="${i}" data-k="remote_port" placeholder="远端端口" type="number" value="${esc(t.remote_port||'')}">
+      <button class="danger" onclick="removeTunnel(${i})">删除</button>
+    </div>`).join('');
+  box.querySelectorAll('input,select').forEach(el=>{
+    el.addEventListener('input', ()=>{
+      const i=+el.dataset.i, k=el.dataset.k;
+      state.tunnels[i][k] = el.value;
+    });
+  });
+}
+function addTunnel(){ state.tunnels.push({name:'',type:'tcp',local_ip:'127.0.0.1',local_port:'',remote_port:''}); renderTunnelRows(); }
+function removeTunnel(i){ state.tunnels.splice(i,1); renderTunnelRows(); }
+function collectConfig(){
+  const schema = FIELD_SCHEMA[state.role]||FIELD_SCHEMA.server;
+  const out = {};
+  schema.forEach(f=>{
+    const el = document.querySelector(`[data-key="${f.key}"]`);
+    if(!el) return;
+    if(f.type==='checkbox') out[f.key]=el.checked;
+    else if(f.type==='number') out[f.key]=Number(el.value)||0;
+    else out[f.key]=el.value;
+  });
+  if(state.role==='client'){
+    out.tunnels = state.tunnels.map(t=>({
+      name:String(t.name||'').trim(),
+      type: t.type||'tcp',
+      local_ip: String(t.local_ip||'127.0.0.1').trim(),
+      local_port: Number(t.local_port)||0,
+      remote_port: Number(t.remote_port)||0,
+    }));
+  }
+  return out;
+}
+async function saveConfig(){
+  const data = collectConfig();
+  const res = await api('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+  if(!res) return;
+  const body = res.status===200 ? null : await res.json().catch(()=>null);
+  if(res.ok){ toast('配置已保存，正在重启…','ok'); switchTab('overview'); }
+  else { toast((body&&body.error)||('保存失败 ('+res.status+')'),'err'); }
+}
+
+/* ---------- 重启 ---------- */
+async function doRestart(){
+  if(!confirm('确定要重启当前 nptunnel 进程吗？')) return;
+  const res = await api('/api/restart', {method:'POST'});
+  if(!res) return;
+  if(res.ok){ toast('正在重启…','ok'); setTimeout(loadStatus, 4000); }
+  else toast('重启请求失败 ('+res.status+')','err');
+}
+
+/* ---------- 启动 ---------- */
+loadStatus();
+setInterval(loadStatus, 3000);
+</script>
+</body>
+</html>
