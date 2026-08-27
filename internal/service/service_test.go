@@ -208,6 +208,73 @@ func TestNewRoleProcWithPanel(t *testing.T) {
 	}
 }
 
+// TestNewRoleProcUnifiedWithPanel 验证统一配置接线：按 mode 运行对应角色，
+// 面板 /api/config 返回活动分片且 token 被掩码。
+func TestNewRoleProcUnifiedWithPanel(t *testing.T) {
+	dir := t.TempDir()
+	port := freePort(t)
+	webPort := freePort(t)
+	path := filepath.Join(dir, "nptunnel.json")
+	writeTestJSON(t, path, map[string]any{
+		"mode": "server",
+		"server": map[string]any{
+			"token": "s-token", "bind_addr": "127.0.0.1", "bind_port": port,
+			"heartbeat_interval": 10, "heartbeat_timeout": 30,
+			"web_enabled": true, "web_addr": "127.0.0.1", "web_port": webPort,
+		},
+		"client": map[string]any{"token": "c-token"},
+	})
+	p, err := NewRoleProcUnified(path)
+	if err != nil {
+		t.Fatalf("NewRoleProcUnified 失败: %v", err)
+	}
+	runErr := make(chan error, 1)
+	go func() { runErr <- p.Run() }()
+	t.Cleanup(p.Stop)
+
+	base := fmt.Sprintf("http://127.0.0.1:%d", webPort)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		resp, err := http.Get(base + "/api/status")
+		if err == nil {
+			var m map[string]any
+			if json.NewDecoder(resp.Body).Decode(&m) == nil && m["role"] == "server" {
+				resp.Body.Close()
+				break
+			}
+			resp.Body.Close()
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("面板未就绪")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	// /api/config 应返回 server 分片且 token 被掩码
+	resp, err := http.Get(base + "/api/config")
+	if err != nil {
+		t.Fatalf("GET /api/config: %v", err)
+	}
+	var cfg map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&cfg); err != nil {
+		t.Fatalf("解析配置失败: %v", err)
+	}
+	resp.Body.Close()
+	if cfg["token"] != config.TokenMask {
+		t.Errorf("token 未被掩码: %v", cfg["token"])
+	}
+	if cfg["bind_port"] != float64(port) {
+		t.Errorf("bind_port 异常: %v", cfg["bind_port"])
+	}
+
+	// mode 非法时应构造失败
+	bad := filepath.Join(dir, "bad.json")
+	writeTestJSON(t, bad, map[string]any{"mode": "bogus"})
+	if _, err := NewRoleProcUnified(bad); err == nil {
+		t.Error("非法 mode 应构造失败")
+	}
+}
+
 // freePort 分配一个空闲 TCP 端口。
 func freePort(t *testing.T) int {
 	t.Helper()

@@ -14,17 +14,18 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"nptunnel/internal/logging"
 	"nptunnel/internal/service"
+	"nptunnel/internal/setup"
 	"nptunnel/internal/version"
 )
 
 func main() {
 	if len(os.Args) < 2 {
-		usage()
-		os.Exit(2)
+		os.Exit(runAuto()) // 双击 / 无参数：自动读取统一配置运行，或进入 Web 初始配置向导
 	}
 	switch os.Args[1] {
 	case "server":
@@ -33,6 +34,8 @@ func main() {
 		os.Exit(runClient(os.Args[2:]))
 	case "service":
 		os.Exit(runService(os.Args[2:]))
+	case "setup":
+		os.Exit(runSetupCmd(os.Args[2:]))
 	case "version", "-v", "--version":
 		fmt.Printf("nptunnel %s\n", version.Version)
 	case "help", "-h", "--help":
@@ -43,10 +46,115 @@ func main() {
 	}
 }
 
+// configFile 是服务端与客户端共用的统一配置文件（位于 exe 同目录或当前目录）。
+const configFile = "nptunnel.json"
+
+// runAuto 处理无参数（双击）运行：自动读取统一配置文件 nptunnel.json。
+// 配置存在且可运行则直接启动对应角色；否则启动 Web 初始配置向导，保存后自动重启进入运行。
+func runAuto() int {
+	cfgPath := autoConfigPath()
+	if _, err := os.Stat(cfgPath); err != nil {
+		fmt.Printf("未检测到配置文件 %s，正在启动 Web 初始配置向导...\n", cfgPath)
+		return runSetupWizard(cfgPath)
+	}
+	proc, err := service.NewRoleProcUnified(cfgPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "现有配置无法启动（%v），正在启动 Web 初始配置向导重新配置...\n", err)
+		return runSetupWizard(cfgPath)
+	}
+	return runRoleProc(proc, "nptunnel")
+}
+
+// runSetupCmd 处理 setup 子命令：强制打开 Web 初始配置向导（重新配置时使用）。
+func runSetupCmd(args []string) int {
+	fs := flag.NewFlagSet("setup", flag.ExitOnError)
+	cfgPath := fs.String("c", autoConfigPath(), "统一配置文件路径")
+	fs.Usage = func() {
+		fmt.Println("用法: nptunnel setup [-c <配置文件>]")
+		fs.PrintDefaults()
+	}
+	fs.Parse(args)
+	return runSetupWizard(*cfgPath)
+}
+
+// runSetupWizard 启动 Web 初始配置向导；保存成功后以无参数方式重启进程，
+// 由新进程读取统一配置直接进入运行流程。
+func runSetupWizard(cfgPath string) int {
+	if err := setup.Run(cfgPath); err != nil {
+		fmt.Fprintf(os.Stderr, "配置向导退出: %v\n", err)
+		return 1
+	}
+	fmt.Println("配置已保存，正在启动 nptunnel ...")
+	service.RestartSelfNoArgs()
+	return 0 // 不可达
+}
+
+// runRoleProc 运行角色进程并等待退出信号。
+// 面板触发的重启：doRestart 会先置位 restarting 再停角色，Run() 返回 nil 时
+// 若处于重启中则保持存活，等待 re-exec 的新进程接管（否则进程提前退出导致重启丢失）。
+func runRoleProc(proc interface {
+	Run() error
+	Stop()
+	Restarting() bool
+}, name string) int {
+	runErr := make(chan error, 1)
+	go func() { runErr <- proc.Run() }()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	select {
+	case <-sigCh:
+		proc.Stop()
+		if err := <-runErr; err != nil {
+			logging.Errorf("%s 退出: %v", name, err)
+			return 1
+		}
+	case err := <-runErr:
+		if err != nil {
+			logging.Errorf("%s 退出: %v", name, err)
+			return 1
+		}
+		if proc.Restarting() {
+			select {} // 等待 re-exec 的 os.Exit
+		}
+	}
+	logging.Infof("%s已停止", name)
+	return 0
+}
+
+// autoConfigPath 返回统一配置文件路径：优先 exe 同目录的 nptunnel.json
+// （双击便携场景），其次当前工作目录；均不存在时默认返回 exe 同目录（用于创建）。
+func autoConfigPath() string {
+	exeDir := executableDir()
+	candidates := []string{
+		filepath.Join(exeDir, configFile),
+		filepath.Join(".", configFile),
+	}
+	for _, c := range candidates {
+		if fi, err := os.Stat(c); err == nil && !fi.IsDir() {
+			return c
+		}
+	}
+	return filepath.Join(exeDir, configFile)
+}
+
+func executableDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "."
+	}
+	return filepath.Dir(exe)
+}
+
 func usage() {
 	fmt.Print(`nptunnel - 轻量级内网穿透工具 (TCP/UDP)
 
+双击 / 直接运行（无参数）:
+  自动读取 exe 同目录的 nptunnel.json（服务端与客户端共用一份配置，mode 决定角色）；
+  尚未配置时自动打开 Web 初始配置向导，保存后自动启动。
+
 用法:
+  nptunnel setup [-c <配置文件>]   打开 Web 初始配置向导（重新配置时使用）
   nptunnel server [-c <配置文件>]   启动服务端（部署在公网服务器）
   nptunnel client [-c <配置文件>]   启动客户端（部署在内网机器）
   nptunnel service <install|uninstall|start|stop|restart|status|run> [选项]
@@ -97,26 +205,7 @@ func runServer(args []string) int {
 		fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
 		return 1
 	}
-	runErr := make(chan error, 1)
-	go func() { runErr <- proc.Run() }()
-
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	select {
-	case <-sigCh:
-		proc.Stop()
-		if err := <-runErr; err != nil {
-			logging.Errorf("服务端退出: %v", err)
-			return 1
-		}
-	case err := <-runErr:
-		if err != nil {
-			logging.Errorf("服务端退出: %v", err)
-			return 1
-		}
-	}
-	logging.Infof("服务端已停止")
-	return 0
+	return runRoleProc(proc, "服务端")
 }
 
 // runClient 启动客户端并等待退出信号。
@@ -134,22 +223,7 @@ func runClient(args []string) int {
 		fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
 		return 1
 	}
-	runErr := make(chan error, 1)
-	go func() { runErr <- proc.Run() }()
-
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	select {
-	case <-sigCh:
-		proc.Stop()
-		<-runErr
-	case err := <-runErr:
-		if err != nil {
-			logging.Errorf("客户端退出: %v", err)
-			return 1
-		}
-	}
-	return 0
+	return runRoleProc(proc, "客户端")
 }
 
 // runService 处理 service 子命令：安装、卸载、启停、重启与状态查询。
@@ -235,4 +309,3 @@ func printStatus(st *service.Status) {
 		fmt.Println("  " + st.Details)
 	}
 }
-

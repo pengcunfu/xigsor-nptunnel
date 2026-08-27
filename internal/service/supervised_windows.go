@@ -8,8 +8,8 @@ import (
 	"golang.org/x/sys/windows/svc"
 )
 
-// runningUnderSupervisor 检测是否运行在守护进程管理下（Windows 服务或 systemd）。
-func runningUnderSupervisor() bool {
+// RunningUnderSupervisor 检测是否运行在守护进程管理下（Windows 服务或 systemd）。
+func RunningUnderSupervisor() bool {
 	if os.Getenv("INVOCATION_ID") != "" {
 		return true
 	}

@@ -6,6 +6,8 @@
 
 - 🚀 **轻量高效**：几乎纯标准库实现（唯一依赖 golang.org/x/sys 用于 Windows 服务），单二进制（约 3MB）
 - 🛠️ **服务模式**：内置 `service` 子命令，支持安装 / 卸载 / 启动 / 停止 / 重启 / 状态查询（Linux systemd / Windows 服务）
+- ⚡ **双击即用**：无参数直接运行，自动读取统一配置；尚未配置时自动打开 Web 初始配置向导，浏览器中完成配置即可启动
+- 📄 **统一配置**：服务端与客户端共用一份 `nptunnel.json`（`mode` 决定角色），免去手工指定配置文件
 - 📊 **Web 监控面板**：服务端与客户端各内置监控面板，实时查看隧道流量 / 连接状态，表单化编辑配置并一键重启
 - 🔀 **TCP 转发**：任意 TCP 服务穿透（SSH、RDP、HTTP、数据库等）
 - 🌐 **UDP 转发**：任意 UDP 服务穿透（DNS、游戏、VoIP 等）
@@ -38,11 +40,23 @@ go build -trimpath -ldflags="-s -w" -o nptunnel.exe .
 make build
 ```
 
-### 2. 准备配置
+### 2. 双击即用（推荐）
+
+把 `nptunnel.exe` 放到任意目录，**双击运行**（无参数）即可：
+
+1. 若 exe 同目录已有 `nptunnel.json`（服务端与客户端共用的一份配置，`mode` 决定角色）→ 自动读取并直接运行；
+2. 若尚未配置 → 控制台显示 Web 初始配置向导地址（并自动打开浏览器，默认 `http://127.0.0.1:7676`），在页面中选择角色、填写表单、保存即自动启动；
+3. 之后再次双击即可直接运行；随时执行 `nptunnel setup` 可重新打开向导修改配置。
+
+> 提示：配置保存在 exe 同目录的 `nptunnel.json`，拷贝整个文件夹即可迁移；也可在监控面板（默认服务端 `7001` / 客户端 `7002` 端口）中表单化编辑并保存重启。
+
+### 3. 准备配置（手动 / CLI 方式）
 
 复制示例配置并修改：
 
 ```bash
+cp configs/nptunnel.example.json nptunnel.json   # 统一配置（服务端 + 客户端）
+# 或使用独立的单角色配置：
 cp configs/server.example.json server.json   # 公网服务器上
 cp configs/client.example.json client.json   # 内网机器上
 ```
@@ -89,19 +103,20 @@ cp configs/client.example.json client.json   # 内网机器上
 }
 ```
 
-### 3. 启动
+### 4. 启动
 
 ```bash
-# 公网服务器上启动服务端
-./nptunnel server -c server.json
+# 双击 / 无参数：按 nptunnel.json 的 mode 自动运行（推荐）
+./nptunnel
 
-# 内网机器上启动客户端
-./nptunnel client -c client.json
+# 或显式指定角色与独立配置文件
+./nptunnel server -c server.json    # 公网服务器上启动服务端
+./nptunnel client -c client.json    # 内网机器上启动客户端
 ```
 
 启动后，公网用户通过 `服务器IP:2222` 即可访问内网机器的 SSH（22 端口），通过 `服务器IP:5353` 可访问内网的 DNS 服务（53 端口）。
 
-### 4. 一键部署服务端到远程 Linux（测试用）
+### 5. 一键部署服务端到远程 Linux（测试用）
 
 `deploy_server.py` 通过 SSH 密码认证把服务端部署到远程 Linux，自动完成交叉编译、上传、启动与校验。**配置读取 `.env` 文件**（模板见 `.env.example`，`.env` 不会提交到 git）：
 
@@ -206,6 +221,18 @@ sudo ./nptunnel service uninstall --role server
 
 ## 配置说明
 
+### 统一配置 `nptunnel.json`（推荐）
+
+双击 / 无参数运行时读取**exe 同目录**的 `nptunnel.json`，服务端与客户端共用一份，`mode` 决定运行角色：
+
+| 字段 | 说明 |
+|------|------|
+| `mode` | `server` 或 `client`，决定本次运行角色；未配置时自动打开 Web 初始配置向导 |
+| `server` | 服务端配置对象，字段同下方 `server.json` 表 |
+| `client` | 客户端配置对象，字段同下方 `client.json` 表（含 `tunnels`） |
+
+运行中的监控面板编辑配置时，只会写回本文件**对应角色的分片**，另一分片与 `mode` 保持不变。示例见 `configs/nptunnel.example.json`。
+
 ### 服务端 `server.json`
 
 | 字段 | 默认值 | 说明 |
@@ -260,13 +287,14 @@ go test ./...
 
 ```
 nptunnel/
-├── main.go                    # 入口：server / client / service 子命令分发
+├── main.go                    # 入口：双击/无参数自动运行、server / client / setup / service 子命令分发
 ├── internal/
 │   ├── protocol/              # 通信协议（帧格式、消息类型、心跳、双向管道）
-│   ├── config/                # JSON 配置加载与校验
+│   ├── config/                # JSON 配置加载与校验（含统一配置 nptunnel.json）
 │   ├── server/                # 服务端实现（TCP 代理、UDP 中继）
 │   ├── client/                # 客户端实现（自动重连、隧道转发）
 │   ├── service/               # 服务模式（systemd / Windows 服务管理）
+│   ├── setup/                 # Web 初始配置向导（首次配置）
 │   ├── web/                   # 内置 Web 监控面板（API + 嵌入页面）
 │   ├── version/               # 版本号常量
 │   └── logging/               # 分级日志（支持重定向到文件）
@@ -283,6 +311,12 @@ nptunnel/
 - 本工具用于合法用途（个人 NAS 访问、远程办公等），请遵守相关法律法规。
 
 ## 更新日志
+
+### v0.3.0 (2026-08-27)
+- 新增统一配置文件 `nptunnel.json`：服务端与客户端共用一份，`mode` 决定运行角色；监控面板编辑配置只写回对应分片
+- 新增双击即用：无参数运行自动读取 exe 同目录的统一配置并直接启动；尚未配置时自动打开 Web 初始配置向导（`127.0.0.1:7676`）并唤起浏览器
+- 新增 `nptunnel setup` 子命令：随时重新打开初始配置向导
+- 修复前台模式下监控面板"保存/重启"可能丢失的竞态（角色停止后进程提前退出，未完成 re-exec）
 
 ### v0.2.1 (2026-08-27)
 - 新增内置 Web 监控面板：服务端 / 客户端各一个，实时监控隧道流量、连接状态与运行信息，表单化编辑配置并保存后自动重启，支持一键重启
