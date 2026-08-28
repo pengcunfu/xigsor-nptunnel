@@ -76,7 +76,7 @@ func structToMap(v any) map[string]any {
 	return m
 }
 
-// maskMap 将指定的字符串字段掩码（非空值 → TokenMask）。
+// maskMap 将指定的字符串字段掩码（非空值 -> TokenMask）。
 func maskMap(m map[string]any, keys ...string) {
 	for _, k := range keys {
 		if v, ok := m[k].(string); ok && v != "" {

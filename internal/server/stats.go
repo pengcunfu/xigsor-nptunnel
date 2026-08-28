@@ -7,8 +7,8 @@ type TunnelStats struct {
 	Name        string `json:"name"`
 	Type        string `json:"type"`
 	RemotePort  int    `json:"remote_port"`
-	BytesIn     int64  `json:"bytes_in"`  // 公网用户 → 内网服务
-	BytesOut    int64  `json:"bytes_out"` // 内网服务 → 公网用户
+	BytesIn     int64  `json:"bytes_in"`  // 公网用户 -> 内网服务
+	BytesOut    int64  `json:"bytes_out"` // 内网服务 -> 公网用户
 	ActiveConns int64  `json:"active_connections"`
 	UDPSessions int    `json:"udp_sessions"`
 	Pending     int    `json:"pending"` // TCP 待配对用户连接数

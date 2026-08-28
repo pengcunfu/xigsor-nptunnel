@@ -108,7 +108,7 @@ func (m *linuxManager) Install() error {
 			fmt.Printf("已自动生成服务端配置 %s\n  token: %s\n", cfgPath, token)
 			fmt.Println("请将该 token 同步到所有客户端。")
 		} else {
-			fmt.Printf("已生成客户端配置模板 %s\n  ⚠ 请编辑 server_addr / token / tunnels 后再启用服务。\n", cfgPath)
+			fmt.Printf("已生成客户端配置模板 %s\n  请编辑 server_addr / token / tunnels 后再启用服务。\n", cfgPath)
 		}
 	}
 

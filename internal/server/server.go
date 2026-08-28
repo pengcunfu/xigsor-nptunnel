@@ -93,9 +93,9 @@ type Tunnel struct {
 	udpNext     uint32
 
 	// 监控统计
-	stats       protocol.FlowStats // TCP 数据连接字节计数（AB=用户→内网，BA=内网→用户）
-	udpBytesIn  atomic.Int64       // UDP 用户→内网字节数
-	udpBytesOut atomic.Int64       // UDP 内网→用户字节数
+	stats       protocol.FlowStats // TCP 数据连接字节计数（AB=用户->内网，BA=内网->用户）
+	udpBytesIn  atomic.Int64       // UDP 用户->内网字节数
+	udpBytesOut atomic.Int64       // UDP 内网->用户字节数
 	activeConns atomic.Int64       // TCP 当前活跃数据连接数
 }
 

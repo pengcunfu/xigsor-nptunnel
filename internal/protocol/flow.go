@@ -9,8 +9,8 @@ import (
 
 // FlowStats 记录一条双向数据流的字节计数。
 //
-//	AB = 从 a 读到并写入 b 的字节数（a→b 方向）
-//	BA = 从 b 读到并写入 a 的字节数（b→a 方向）
+//	AB = 从 a 读到并写入 b 的字节数（a->b 方向）
+//	BA = 从 b 读到并写入 a 的字节数（b->a 方向）
 type FlowStats struct {
 	AB atomic.Int64
 	BA atomic.Int64

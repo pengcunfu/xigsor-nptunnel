@@ -40,8 +40,8 @@ type TunnelStats struct {
 	Name        string `json:"name"`
 	Type        string `json:"type"`
 	LocalAddr   string `json:"local_addr"`
-	BytesIn     int64  `json:"bytes_in"`  // 公网用户 → 内网服务
-	BytesOut    int64  `json:"bytes_out"` // 内网服务 → 公网用户
+	BytesIn     int64  `json:"bytes_in"`  // 公网用户 -> 内网服务
+	BytesOut    int64  `json:"bytes_out"` // 内网服务 -> 公网用户
 	ActiveConns int64  `json:"active_connections"`
 	UDPSessions int    `json:"udp_sessions"`
 }
@@ -88,8 +88,8 @@ func (c *Client) Stats() *ClientStats {
 			LocalAddr: net.JoinHostPort(t.LocalIP, strconv.Itoa(t.LocalPort)),
 		}
 		if st := c.snapshotTunnelStats(t.Name); st != nil {
-			ts.BytesIn = st.flow.BA.Load() + st.udpIn.Load()   // 用户→内网
-			ts.BytesOut = st.flow.AB.Load() + st.udpOut.Load() // 内网→用户
+			ts.BytesIn = st.flow.BA.Load() + st.udpIn.Load()   // 用户->内网
+			ts.BytesOut = st.flow.AB.Load() + st.udpOut.Load() // 内网->用户
 			ts.ActiveConns = st.active.Load()
 		}
 		ts.UDPSessions = udpCounts[t.Name]

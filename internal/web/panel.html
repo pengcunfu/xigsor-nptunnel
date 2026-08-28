@@ -220,7 +220,7 @@ function renderClients(d){
   if(!clients.length){ $('clientsBody').innerHTML='<div class="empty">暂无在线客户端</div>'; return; }
   $('clientsBody').innerHTML = clients.map(c=>`
     <h2>${esc(c.name)} <small style="color:var(--muted);font-weight:400">连接于 ${fmtTime(c.connected_at)}</small></h2>
-    <table><thead><tr><th>隧道</th><th>类型</th><th>远端端口</th><th>下行(用户→内网)</th><th>上行(内网→用户)</th><th>活跃连接</th><th>UDP会话</th></tr></thead><tbody>
+    <table><thead><tr><th>隧道</th><th>类型</th><th>远端端口</th><th>下行(用户->内网)</th><th>上行(内网->用户)</th><th>活跃连接</th><th>UDP会话</th></tr></thead><tbody>
     ${(c.tunnels||[]).map(t=>`<tr>
       <td>${esc(t.name)}</td><td><span class="badge ${esc(t.type)}">${esc(t.type)}</span></td>
       <td>${t.remote_port}</td><td>${fmtBytes(t.bytes_in)}</td><td>${fmtBytes(t.bytes_out)}</td>
@@ -237,7 +237,7 @@ function renderTunnels(d){
     tunnels=(d.tunnels||[]).map(t=>Object.assign({client:'本机'},t));
   }
   if(!tunnels.length){ $('tunnelsBody').innerHTML='<div class="empty">暂无隧道</div>'; return; }
-  $('tunnelsBody').innerHTML = `<table><thead><tr><th>客户端</th><th>隧道</th><th>类型</th><th>目标</th><th>下行(用户→内网)</th><th>上行(内网→用户)</th><th>活跃连接</th><th>UDP会话</th></tr></thead><tbody>
+  $('tunnelsBody').innerHTML = `<table><thead><tr><th>客户端</th><th>隧道</th><th>类型</th><th>目标</th><th>下行(用户->内网)</th><th>上行(内网->用户)</th><th>活跃连接</th><th>UDP会话</th></tr></thead><tbody>
     ${tunnels.map(t=>`<tr>
       <td>${esc(t.client)}</td><td>${esc(t.name)}</td><td><span class="badge ${esc(t.type)}">${esc(t.type)}</span></td>
       <td>${d.role==='server'?(':'+t.remote_port):esc(t.local_addr||'-')}</td>

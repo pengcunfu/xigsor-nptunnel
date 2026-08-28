@@ -7,8 +7,8 @@ nptunnel 服务端一键部署脚本（SSH 密码认证部署到远程 Linux，�
   1. 本地交叉编译 Linux 服务端二进制 nptunnel-server（GOOS=linux）
   2. 通过 SSH（IP/用户名/密码）连接远程主机
   3. SFTP 上传二进制与 server.toml 配置（TOML 格式）
-  4. root + systemd 环境 → 安装为 systemd 服务并启动
-     其它环境（非 root / 无 systemd）→ nohup 后台启动
+  4. root + systemd 环境 -> 安装为 systemd 服务并启动
+     其它环境（非 root / 无 systemd）-> nohup 后台启动
   5. 校验进程与监听端口，输出部署摘要（含 token）
 
 配置方式：读取当前目录（或脚本所在目录 scripts/）的 .env 文件，

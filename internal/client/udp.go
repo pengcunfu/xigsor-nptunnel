@@ -105,7 +105,7 @@ func (c *Client) udpRelayReadLoop(sess *session, tcfg *config.TunnelConfig, stat
 		if err != nil {
 			continue
 		}
-		c.getTunnelStats(tcfg.Name).udpIn.Add(int64(len(data))) // 用户→内网
+		c.getTunnelStats(tcfg.Name).udpIn.Add(int64(len(data))) // 用户->内网
 		sessObj := c.getUdpSession(tcfg, sid)
 		if sessObj == nil {
 			continue
@@ -195,7 +195,7 @@ func (c *Client) sendUDPToServer(tcfg *config.TunnelConfig, sid uint32, data []b
 		return errNoRelay
 	}
 	payload := protocol.EncodeUDP(sid, data)
-	c.getTunnelStats(tcfg.Name).udpOut.Add(int64(len(data))) // 内网→用户
+	c.getTunnelStats(tcfg.Name).udpOut.Add(int64(len(data))) // 内网->用户
 	state.conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
 	err := protocol.WriteFrame(state.conn, protocol.KindUDP, payload)
 	state.conn.SetWriteDeadline(time.Time{})

@@ -45,7 +45,7 @@ func (c *Client) serveTCPConn(sess *session, tcfg *config.TunnelConfig) {
 	st := c.getTunnelStats(tcfg.Name)
 	st.active.Add(1)
 	defer st.active.Add(-1)
-	// Pipe(local=内网服务, dc=服务端数据连接)：AB=内网→用户(bytes_out)，BA=用户→内网(bytes_in)
+	// Pipe(local=内网服务, dc=服务端数据连接)：AB=内网->用户(bytes_out)，BA=用户->内网(bytes_in)
 	protocol.PipeCounted(local, dc, &st.flow)
 }
 

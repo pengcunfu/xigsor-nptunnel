@@ -16,7 +16,7 @@ func (s *Server) udpReadLoop(c *Client, t *Tunnel) {
 		if err != nil {
 			return
 		}
-		t.udpBytesIn.Add(int64(n)) // 用户→内网
+		t.udpBytesIn.Add(int64(n)) // 用户->内网
 		sid := t.getOrCreateSession(addr.String())
 		payload := protocol.EncodeUDP(sid, buf[:n])
 
@@ -107,7 +107,7 @@ func (s *Server) serveUDPRelay(conn net.Conn, m *protocol.Message) {
 		if err != nil {
 			continue
 		}
-		t.udpBytesOut.Add(int64(len(data))) // 内网→用户
+		t.udpBytesOut.Add(int64(len(data))) // 内网->用户
 		t.udpListener.WriteToUDP(data, ua)
 	}
 }

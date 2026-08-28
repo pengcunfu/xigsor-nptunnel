@@ -23,13 +23,13 @@ func TestPipeCounted(t *testing.T) {
 		close(done)
 	}()
 
-	// a→b 方向：peerA → relayA → relayB → peerB，共 1000 字节
+	// a->b 方向：peerA -> relayA -> relayB -> peerB，共 1000 字节
 	go func() { _, _ = peerA.Write(make([]byte, 1000)) }()
 	if _, err := io.ReadFull(peerB, make([]byte, 1000)); err != nil {
 		t.Fatalf("读 peerB 失败: %v", err)
 	}
 
-	// b→a 方向：peerB → relayB → relayA → peerA，共 500 字节
+	// b->a 方向：peerB -> relayB -> relayA -> peerA，共 500 字节
 	go func() { _, _ = peerB.Write(make([]byte, 500)) }()
 	if _, err := io.ReadFull(peerA, make([]byte, 500)); err != nil {
 		t.Fatalf("读 peerA 失败: %v", err)
