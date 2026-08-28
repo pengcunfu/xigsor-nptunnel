@@ -25,11 +25,7 @@ func Run(role service.Role, args []string) int {
 	}
 	switch args[0] {
 	case "service":
-		code := runService(role, args[1:])
-		if os.Getenv(service.ElevatedEnv) != "" {
-			waitForExitKey() // 自动提权后的控制台窗口，等待用户按键查看结果
-		}
-		return code
+		return runService(role, args[1:])
 	case "version", "-v", "--version":
 		fmt.Printf("%s %s\n", binName(role), version.Version)
 		return 0
@@ -130,8 +126,8 @@ func runService(role service.Role, args []string) int {
 		return 2
 	}
 
-	// Windows 下 install/uninstall/start/stop/restart 需要管理员权限；
-	// 未提权时自动请求 UAC 并以管理员身份重新执行（status/run 无需）。
+	// Windows 下全部 service 子命令需要管理员权限（普通用户连接服务控制
+	// 管理器会被拒绝，含 status）；未提权时自动请求 UAC 并以管理员身份重新执行。
 	if err := service.EnsureAdmin(verb); err != nil {
 		fmt.Fprintf(os.Stderr, "错误: %v\n", err)
 		return 1
@@ -243,14 +239,8 @@ func serviceUsage(role service.Role) {
   --force                    install 时服务已存在则覆盖重建
   --log <路径>              日志文件（Windows 服务模式）
 
-默认配置路径: Linux root /etc/nptunnel/%s，非 root ~/nptunnel/%s，Windows %%ProgramData%%\nptunnel\%s
+默认配置路径: Linux root /etc/nptunnel/%s，非 root ~/nptunnel/%s，Windows <程序所在目录>\%s
 `, name, name, name, name, name, name, service.DefaultName(role), string(role)+".toml", string(role)+".toml", string(role)+".toml")
 }
 
-// waitForExitKey 等待用户按键后返回（供自动提权后的控制台窗口保持可见，
-// 让用户能读完 install/start/stop 等命令的输出）。
-func waitForExitKey() {
-	fmt.Print("按任意键退出...")
-	var b [1]byte
-	_, _ = os.Stdin.Read(b[:])
-}
+

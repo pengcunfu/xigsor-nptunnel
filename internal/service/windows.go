@@ -16,18 +16,20 @@ import (
 	"nptunnel/internal/logging"
 )
 
-// needsAdmin 报告 service 子命令是否需要管理员权限（status/run 无需，普通用户可查询）。
+// needsAdmin 报告 service 子命令是否需要管理员权限。
+// 全部 service 子命令均需要：普通用户连接服务控制管理器会被拒绝
+// （Access is denied），包括 status；未提权时由 EnsureAdmin 触发 UAC。
 func needsAdmin(verb string) bool {
 	switch verb {
-	case "install", "uninstall", "start", "stop", "restart":
+	case "install", "uninstall", "start", "stop", "restart", "status", "run":
 		return true
 	}
 	return false
 }
 
 // EnsureAdmin 确保执行需要管理员权限的 service 子命令时拥有管理员权限。
-// 当前进程未提权时，自动以 runas 方式重新启动自身（触发 UAC 确认）并退出；
-// 用户在确认弹窗同意后，提权进程重新执行同一命令。非 Windows 平台为无操作。
+// 当前进程未提权时不做自动提权，直接返回明确提示，由用户自行以管理员身份重新运行。
+// 非 Windows 平台为无操作。
 func EnsureAdmin(verb string) error {
 	if !needsAdmin(verb) {
 		return nil
@@ -39,8 +41,7 @@ func EnsureAdmin(verb string) error {
 	if elevated {
 		return nil
 	}
-	fmt.Println("当前未以管理员身份运行，正在请求管理员权限...")
-	return relaunchElevated()
+	return fmt.Errorf("需要管理员权限：请以管理员身份重新运行（右键“以管理员身份运行”打开 PowerShell/CMD 后再执行本命令）")
 }
 
 // isElevated 报告当前进程令牌是否已提权（管理员 / SYSTEM 账户）。
@@ -48,32 +49,6 @@ func isElevated() (bool, error) {
 	tok := windows.GetCurrentProcessToken()
 	defer tok.Close()
 	return tok.IsElevated(), nil
-}
-
-// relaunchElevated 以管理员身份重新启动当前进程（ShellExecute runas 触发 UAC）。
-// 启动成功后当前进程退出；用户取消确认或失败时返回错误。
-func relaunchElevated() error {
-	exe, err := os.Executable()
-	if err != nil {
-		return fmt.Errorf("定位可执行文件失败: %w", err)
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		cwd = filepath.Dir(exe)
-	}
-	// 置位提权标记供子进程继承，用于在操作完成后等待用户阅读输出。
-	_ = os.Setenv(ElevatedEnv, "1")
-
-	verb, _ := windows.UTF16PtrFromString("runas")
-	file, _ := windows.UTF16PtrFromString(exe)
-	args, _ := windows.UTF16PtrFromString(windows.ComposeCommandLine(os.Args[1:]))
-	dir, _ := windows.UTF16PtrFromString(cwd)
-
-	if err := windows.ShellExecute(0, verb, file, args, dir, windows.SW_SHOWNORMAL); err != nil {
-		return fmt.Errorf("请求管理员权限失败（若已取消 UAC，请手动以管理员身份运行）: %w", err)
-	}
-	os.Exit(0) // 提权进程已接管，本进程退出
-	return nil
 }
 
 // newManager 返回 Windows 服务控制管理器（SCM）管理器。
@@ -159,7 +134,6 @@ func (m *winManager) Install() error {
 		StartType:   mgr.StartAutomatic,
 	},
 		"service", "run",
-		"--role", string(m.opts.Role),
 		"--config", cfgPath,
 		"--name", m.opts.Name,
 	)
@@ -173,7 +147,7 @@ func (m *winManager) Install() error {
 			fmt.Printf("已自动生成服务端配置 %s\n  token: %s\n", cfgPath, token)
 			fmt.Println("请将该 token 同步到所有客户端。")
 		} else {
-			fmt.Printf("已生成客户端配置模板 %s\n  ⚠ 请编辑 server_addr / token / tunnels 后再启用服务。\n", cfgPath)
+			fmt.Printf("已生成客户端配置模板 %s\n  请编辑 server_addr / token / tunnels 后再启用服务。\n", cfgPath)
 		}
 	}
 	if m.opts.Start {
@@ -291,7 +265,7 @@ func (m *winManager) Status() (*Status, error) {
 	if cfg, err := s.Config(); err == nil {
 		st.Details = fmt.Sprintf("ImagePath: %s", cfg.BinaryPathName)
 		if exe, err := os.Executable(); err == nil && !strings.Contains(cfg.BinaryPathName, filepath.Base(exe)) {
-			st.Details += "（⚠ 注册路径与当前二进制不一致，服务可能无法启动，请重新 install）"
+			st.Details += "（注册路径与当前二进制不一致，服务可能无法启动，请重新 install）"
 		}
 	}
 	return st, nil
@@ -392,7 +366,7 @@ func (h *handler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- svc.S
 				// 忽略其它控制请求
 			}
 		case err := <-errCh:
-			// 角色自行退出（如客户端认证失败）→ 非零退出码让 SCM / 恢复策略感知
+			// 角色自行退出（如客户端认证失败）-> 非零退出码让 SCM / 恢复策略感知
 			s <- svc.Status{State: svc.Stopped}
 			if err != nil {
 				logging.Errorf("nptunnel %s 进程异常退出: %v", h.opts.Role, err)

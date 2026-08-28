@@ -155,7 +155,7 @@ nptunnel-server service run        [--config <路径>] [--name <服务名>]
 - **Linux**：安装为 systemd 服务（root 用系统级单元 `/etc/systemd/system/`，非 root 用用户级单元 `~/.config/systemd/user/`），日志进 journald（`journalctl -u nptunnel-server -f`）。
 - **Windows**：安装为 SCM 服务（**需要管理员权限**），日志写入 `%ProgramData%\nptunnel\logs\nptunnel-<role>.log`。
 
-默认服务名 `nptunnel-server` / `nptunnel-client`；默认配置路径：Linux root `/etc/nptunnel/<role>.toml`、非 root `~/nptunnel/<role>.toml`、Windows `%ProgramData%\nptunnel\<role>.toml`。
+默认服务名 `nptunnel-server` / `nptunnel-client`；默认配置路径：Linux root `/etc/nptunnel/<role>.toml`、非 root `~/nptunnel/<role>.toml`、Windows `<程序所在目录>\<role>.toml`（配置与二进制同目录，便于整体拷贝部署）。
 
 `install` 时若配置文件不存在会自动生成：
 
@@ -166,13 +166,13 @@ nptunnel-server service run        [--config <路径>] [--name <服务名>]
 
 - 服务注册使用安装时的**二进制绝对路径**，移动二进制后需 `uninstall` 再重新 `install`（`status` 会提示路径不一致）。
 - Linux 非 root 的用户级服务，重启后若不随用户启动，需执行 `loginctl enable-linger $USER` 开启常驻。
-- Windows 下 `service` 的 install / uninstall / start / stop / restart 需要管理员权限；未以管理员身份运行时，程序会自动请求 UAC 提权并以管理员身份重新执行（`status` / `run` 无需提权）。
+- Windows 下全部 `service` 子命令需要管理员权限；未以管理员身份运行时会提示需要管理员权限，请以管理员身份重新运行（不自动提权）。
 - `service run` 在交互会话中以前台方式运行（等价于直接运行二进制），便于调试。
 
 **Windows 验证清单（管理员 PowerShell）**：
 
 ```powershell
-.\nptunnel-server.exe service install          # 自动生成 %ProgramData%\nptunnel\server.toml + token
+.\nptunnel-server.exe service install          # 自动生成 <程序所在目录>\server.toml + token
 sc query nptunnel-server                       # RUNNING / AUTO_START
 .\nptunnel-server.exe service status
 .\nptunnel-server.exe service restart

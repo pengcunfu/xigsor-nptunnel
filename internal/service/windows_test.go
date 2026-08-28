@@ -105,8 +105,8 @@ func TestNeedsAdmin(t *testing.T) {
 		"start":     true,
 		"stop":      true,
 		"restart":   true,
-		"status":    false,
-		"run":       false,
+		"status":    true,
+		"run":       true,
 	} {
 		if got := needsAdmin(verb); got != want {
 			t.Errorf("needsAdmin(%q) = %v, 期望 %v", verb, got, want)

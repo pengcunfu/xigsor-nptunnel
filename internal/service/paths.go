@@ -33,8 +33,17 @@ func resolveConfigPath(opts Options) (string, error) {
 		}
 		return abs, nil
 	}
+	if currentIsWindows() {
+		// 配置与二进制放在同一目录，便于整体拷贝部署；
+		// 安装/运行的服务进程也通过 os.Executable 指向该文件。
+		exe, err := os.Executable()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(filepath.Dir(exe), string(opts.Role)+".toml"), nil
+	}
 	home, _ := os.UserHomeDir()
-	cfgDir, _ := defaultDirs(home, currentIsRoot(), currentIsWindows())
+	cfgDir, _ := defaultDirs(home, currentIsRoot(), false)
 	return filepath.Join(cfgDir, string(opts.Role)+".toml"), nil
 }
 
