@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // TokenMask 是敏感字段（token / web_token）在面板展示时的掩码。
@@ -18,8 +20,9 @@ func resolveToken(newVal, existing string) string {
 	return newVal
 }
 
-// ValidateServerJSON 校验面板提交的服务端配置 JSON（缺失字段取默认值），
+// ValidateServerJSON 校验监控面板提交的服务端配置 JSON（缺失字段取默认值），
 // token/web_token 按掩码规则对 existing 解析，校验通过后返回规范化配置。
+// 面板表单与 /api/* 接口仍以 JSON 交互；落盘时由 WriteConfigAtomic 转为 TOML。
 func ValidateServerJSON(existing *ServerConfig, data []byte) (*ServerConfig, error) {
 	next := DefaultServer()
 	if err := json.Unmarshal(data, next); err != nil {
@@ -33,7 +36,7 @@ func ValidateServerJSON(existing *ServerConfig, data []byte) (*ServerConfig, err
 	return next, nil
 }
 
-// ValidateClientJSON 校验面板提交的客户端配置 JSON（语义同 ValidateServerJSON）。
+// ValidateClientJSON 校验监控面板提交的客户端配置 JSON（语义同 ValidateServerJSON）。
 func ValidateClientJSON(existing *ClientConfig, data []byte) (*ClientConfig, error) {
 	next := DefaultClient()
 	if err := json.Unmarshal(data, next); err != nil {
@@ -82,13 +85,15 @@ func maskMap(m map[string]any, keys ...string) {
 	}
 }
 
-// WriteConfigAtomic 将配置格式化写入指定路径（先写临时文件再原子替换）。
+// WriteConfigAtomic 将配置以 TOML 格式写入指定路径（先写临时文件再原子替换）。
 func WriteConfigAtomic(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
+	data, err := toml.Marshal(v)
 	if err != nil {
-		return err
+		return fmt.Errorf("序列化配置失败: %w", err)
 	}
-	data = append(data, '\n')
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		data = append(data, '\n')
+	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err

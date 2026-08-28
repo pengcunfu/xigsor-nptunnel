@@ -4,22 +4,22 @@
 nptunnel 服务端一键部署脚本（SSH 密码认证部署到远程 Linux，供测试使用）
 
 流程：
-  1. 本地交叉编译 Linux 服务端二进制（GOOS=linux）
+  1. 本地交叉编译 Linux 服务端二进制 nptunnel-server（GOOS=linux）
   2. 通过 SSH（IP/用户名/密码）连接远程主机
-  3. SFTP 上传二进制与 server.json 配置
+  3. SFTP 上传二进制与 server.toml 配置（TOML 格式）
   4. root + systemd 环境 → 安装为 systemd 服务并启动
      其它环境（非 root / 无 systemd）→ nohup 后台启动
   5. 校验进程与监听端口，输出部署摘要（含 token）
 
-配置方式：读取当前目录（或脚本所在目录）的 .env 文件，
-  可用字段见 .env.example；已设置的环境变量优先级高于 .env。
+配置方式：读取当前目录（或脚本所在目录 scripts/）的 .env 文件，
+  模板见 scripts/.env.example；已设置的环境变量优先级高于 .env。
   缺失的必填项（host/user/password）会在运行时交互输入。
+  交叉编译的服务端二进制会保留在仓库根目录的 dist/ 下。
 
 依赖：Python 3.8+，pip install paramiko
 """
 
 import getpass
-import json
 import os
 import secrets
 import subprocess
@@ -39,6 +39,58 @@ except Exception:
 
 def log(msg):
     print(msg, flush=True)
+
+
+# 仓库根目录与编译产物目录（dist/）：本脚本位于 scripts/ 下，根目录在其上一级
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+DIST_DIR = os.path.join(REPO_ROOT, "dist")
+
+
+def to_toml_value(v):
+    """把 Python 标量转为 TOML 字面量（字符串 / 整数 / 布尔）。"""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    return '"%s"' % str(v).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def write_toml(path, cfg):
+    """把扁平配置 dict 写成 TOML（服务端配置无嵌套表，足够使用）。"""
+    with open(path, "w", encoding="utf-8") as f:
+        for k, v in cfg.items():
+            f.write(f"{k} = {to_toml_value(v)}\n")
+
+
+def parse_toml_flat(text):
+    """解析扁平 TOML（仅 key = value，含 # 注释），返回 dict。"""
+    cfg = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key, val = key.strip(), val.strip()
+        if val.startswith('"'):
+            cfg[key] = val.strip('"')
+        elif val.lower() in ("true", "false"):
+            cfg[key] = val.lower() == "true"
+        else:
+            try:
+                cfg[key] = int(val)
+            except ValueError:
+                cfg[key] = val
+    return cfg
+
+
+def parse_toml(text):
+    """解析 TOML 文本：优先用标准库 tomllib（Python 3.11+），否则用扁平解析器。"""
+    try:
+        import tomllib
+
+        return tomllib.loads(text)
+    except Exception:
+        return parse_toml_flat(text)
 
 
 # ---------------------------------------------------------------------------
@@ -120,11 +172,11 @@ def get_settings():
 # 步骤 1：交叉编译 Linux 服务端二进制
 # ---------------------------------------------------------------------------
 def build_binary(arch, binary_path):
-    log(f"==> 交叉编译服务端 (linux/{arch}) ...")
+    log(f"==> 交叉编译服务端 nptunnel-server (linux/{arch}) ...")
     env = dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH=arch)
-    cmd = ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", binary_path, "."]
+    cmd = ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", binary_path, "./cmd/nptunnel-server"]
     log("     " + " ".join(cmd))
-    r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    r = subprocess.run(cmd, env=env, cwd=REPO_ROOT, capture_output=True, text=True)
     if r.returncode != 0:
         log("编译失败：")
         log(r.stderr or r.stdout or "（无输出）")
@@ -156,7 +208,7 @@ def prepare_config(config_path, token, preserve=None):
 
     if config_path:
         with open(config_path, encoding="utf-8") as f:
-            user_cfg = json.load(f)
+            user_cfg = parse_toml(f.read())
         cfg.update(user_cfg)
     elif preserve:
         # 未提供本地配置时，保留远端已有 web_* 配置（面板 token / 端口等）
@@ -172,9 +224,9 @@ def prepare_config(config_path, token, preserve=None):
 
     cfg.setdefault("bind_port", defaults["bind_port"])
 
-    fd, tmp_path = tempfile.mkstemp(suffix="-server.json", prefix="nptunnel-")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    fd, tmp_path = tempfile.mkstemp(suffix="-server.toml", prefix="nptunnel-")
+    os.close(fd)
+    write_toml(tmp_path, cfg)
     return tmp_path, cfg["token"], cfg["bind_port"], {
         "web_enabled": cfg.get("web_enabled"),
         "web_port": cfg.get("web_port"),
@@ -232,22 +284,19 @@ def upload(ssh, local_path, remote_path):
 
 
 def remote_config(ssh, conf_path):
-    """读取远端 server.json 配置 dict；文件不存在或解析失败返回 {}。"""
+    """读取远端 server.toml 配置 dict；文件不存在或解析失败返回 {}。"""
     _, out = run_remote(ssh, f"cat {conf_path} 2>/dev/null || true", quiet=True)
     if not out:
         return {}
-    try:
-        return json.loads(out) or {}
-    except Exception:
-        return {}
+    return parse_toml(out) or {}
 
 
 def start_nohup(ssh, bin_path, conf_path, workdir):
     log("==> 使用 nohup 后台启动（非 root / 无 systemd 环境）")
-    run_remote(ssh, "pkill -f 'nptunnel server' || true", quiet=True)
+    run_remote(ssh, "pkill -f 'nptunnel-server' || true", quiet=True)
     time.sleep(1)
     cmd = (
-        f"cd {workdir} && nohup {bin_path} server -c {conf_path} "
+        f"cd {workdir} && nohup {bin_path} -c {conf_path} "
         f">> {workdir}/server.log 2>&1 &"
     )
     run_remote(ssh, cmd)
@@ -262,7 +311,7 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart={bin_path} server -c {conf_path}
+ExecStart={bin_path} -c {conf_path}
 Restart=always
 RestartSec=3
 
@@ -286,11 +335,11 @@ WantedBy=multi-user.target
 
 def verify(ssh, ports):
     log("==> 校验部署结果")
-    _, out = run_remote(ssh, "pgrep -af 'nptunnel server' || true", quiet=True)
+    _, out = run_remote(ssh, "pgrep -af 'nptunnel-server' || true", quiet=True)
     if out:
         log("   进程：\n   " + out.replace("\n", "\n   "))
     else:
-        log("   [警告] 未发现 nptunnel server 进程！")
+        log("   [警告] 未发现 nptunnel-server 进程！")
     for port in ports:
         _, out = run_remote(
             ssh,
@@ -335,12 +384,14 @@ def main():
         password = getpass.getpass(f"{user}@{host} 的密码: ")
 
     local_bin = cfg["binary"]
-    tmp_bin = tmp_conf = None
+    built_bin = None
+    tmp_conf = None
     try:
         if not local_bin:
-            fd, tmp_bin = tempfile.mkstemp(prefix="nptunnel-linux-", suffix=".bin")
-            os.close(fd)
-            build_binary(cfg["arch"], tmp_bin)
+            os.makedirs(DIST_DIR, exist_ok=True)
+            built_bin = os.path.join(DIST_DIR, f"nptunnel-server-linux-{cfg['arch']}")
+            build_binary(cfg["arch"], built_bin)
+            log(f"==> 交叉编译产物保留在 {built_bin}（dist/ 目录）")
         else:
             log(f"==> 使用已有二进制：{local_bin}")
 
@@ -352,8 +403,8 @@ def main():
 
             bin_dir = cfg["install_dir"] or ("/usr/local/bin" if root else f"{home}/nptunnel")
             conf_dir = cfg["config_dir"] or ("/etc/nptunnel" if root else f"{home}/nptunnel")
-            remote_bin = f"{bin_dir}/nptunnel"
-            remote_conf = f"{conf_dir}/server.json"
+            remote_bin = f"{bin_dir}/nptunnel-server"
+            remote_conf = f"{conf_dir}/server.toml"
 
             # 复用远端已有 token 与 web_* 配置，避免重部署导致客户端失联 / 面板配置丢失
             remote_cfg = remote_config(ssh, remote_conf)
@@ -364,7 +415,7 @@ def main():
             log("==> 上传二进制与配置")
             run_remote(ssh, f"mkdir -p {bin_dir} {conf_dir}")
             # 运行中的二进制不可直接覆写（ETXTBSY），先传临时文件再原子替换
-            upload(ssh, local_bin or tmp_bin, remote_bin + ".new")
+            upload(ssh, local_bin or built_bin, remote_bin + ".new")
             run_remote(ssh, f"mv -f {remote_bin}.new {remote_bin}")
             upload(ssh, tmp_conf, remote_conf)
             run_remote(ssh, f"chmod +x {remote_bin}")
@@ -386,9 +437,8 @@ def main():
         finally:
             ssh.close()
     finally:
-        for p in (tmp_bin, tmp_conf):
-            if p and os.path.exists(p):
-                os.unlink(p)
+        if tmp_conf and os.path.exists(tmp_conf):
+            os.unlink(tmp_conf)
 
     log("\n========== 部署完成 ==========")
     log(f"  服务端地址 : {host}:{bind_port}")
@@ -396,9 +446,9 @@ def main():
     if web_cfg.get("web_enabled"):
         log(f"  监控面板   : http://{host}:{web_cfg['web_port']}/")
     log("")
-    log("客户端配置 client.json 参考：")
+    log("客户端配置 client.toml 参考：")
     log(f'  {{ "server_addr": "{host}", "server_port": {bind_port}, "token": "{final_token}", ... }}')
-    log("  本机运行客户端：go run . client -c client.json")
+    log("  本机运行客户端：go run ./cmd/nptunnel-client -c client.toml")
     return 0
 
 

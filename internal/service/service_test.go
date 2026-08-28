@@ -11,15 +11,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"nptunnel/internal/config"
 )
 
 func TestSystemdUnitContent(t *testing.T) {
-	unit := systemdUnit(RoleServer, "/usr/local/bin/nptunnel", "/etc/nptunnel/server.json")
+	unit := systemdUnit(RoleServer, "/usr/local/bin/nptunnel-server", "/etc/nptunnel/server.toml")
 	for _, want := range []string{
 		"Description=nptunnel server (内网穿透服务端)",
 		"After=network.target",
-		"ExecStart=/usr/local/bin/nptunnel server -c /etc/nptunnel/server.json",
+		"ExecStart=/usr/local/bin/nptunnel-server -c /etc/nptunnel/server.toml",
 		"Restart=always",
 		"RestartSec=3",
 		"WantedBy=multi-user.target",
@@ -28,8 +30,8 @@ func TestSystemdUnitContent(t *testing.T) {
 			t.Errorf("unit 缺少 %q:\n%s", want, unit)
 		}
 	}
-	cli := systemdUnit(RoleClient, "/usr/bin/nptunnel", "/home/u/nptunnel/client.json")
-	if !strings.Contains(cli, "ExecStart=/usr/bin/nptunnel client -c /home/u/nptunnel/client.json") {
+	cli := systemdUnit(RoleClient, "/usr/bin/nptunnel-client", "/home/u/nptunnel/client.toml")
+	if !strings.Contains(cli, "ExecStart=/usr/bin/nptunnel-client -c /home/u/nptunnel/client.toml") {
 		t.Errorf("client unit ExecStart 错误:\n%s", cli)
 	}
 	if strings.Contains(cli, "服务端") {
@@ -61,7 +63,7 @@ func TestWriteDefaultConfig(t *testing.T) {
 	dir := t.TempDir()
 
 	// server：缺失时自动生成（含随机 token）
-	srvPath := filepath.Join(dir, "server.json")
+	srvPath := filepath.Join(dir, "server.toml")
 	tok, gen, err := writeDefaultConfig(Options{Role: RoleServer}, srvPath)
 	if err != nil || !gen {
 		t.Fatalf("生成 server 配置失败: gen=%v err=%v", gen, err)
@@ -78,7 +80,7 @@ func TestWriteDefaultConfig(t *testing.T) {
 	}
 
 	// 已有文件绝不被覆盖
-	keep := filepath.Join(dir, "keep.json")
+	keep := filepath.Join(dir, "keep.toml")
 	if err := os.WriteFile(keep, []byte("KEEP"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -92,14 +94,14 @@ func TestWriteDefaultConfig(t *testing.T) {
 	}
 
 	// client：占位模板（token 为空，需用户编辑）
-	cliPath := filepath.Join(dir, "client.json")
+	cliPath := filepath.Join(dir, "client.toml")
 	_, gen, err = writeDefaultConfig(Options{Role: RoleClient}, cliPath)
 	if err != nil || !gen {
 		t.Fatalf("生成 client 配置失败: gen=%v err=%v", gen, err)
 	}
 	data, _ = os.ReadFile(cliPath)
 	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
+	if err := toml.Unmarshal(data, &raw); err != nil {
 		t.Fatalf("client 配置解析失败: %v", err)
 	}
 	if raw["token"] != "" {
@@ -112,8 +114,8 @@ func TestLoadRole(t *testing.T) {
 
 	// server：起停生命周期，stop 后 run 返回 nil
 	port := freePort(t)
-	srvPath := filepath.Join(dir, "server.json")
-	writeTestJSON(t, srvPath, map[string]any{
+	srvPath := filepath.Join(dir, "server.toml")
+	writeTestConfig(t, srvPath, map[string]any{
 		"token": "test-token", "bind_addr": "127.0.0.1", "bind_port": port,
 		"heartbeat_interval": 10, "heartbeat_timeout": 30,
 		"web_enabled": false,
@@ -136,8 +138,8 @@ func TestLoadRole(t *testing.T) {
 	}
 
 	// client：连接失败持续重连，stop 后 run 返回 nil
-	cliPath := filepath.Join(dir, "client.json")
-	writeTestJSON(t, cliPath, map[string]any{
+	cliPath := filepath.Join(dir, "client.toml")
+	writeTestConfig(t, cliPath, map[string]any{
 		"server_addr": "127.0.0.1", "server_port": 1, "token": "test-token",
 		"name": "test", "reconnect_delay": 1,
 		"heartbeat_interval": 10, "heartbeat_timeout": 30,
@@ -166,8 +168,8 @@ func TestNewRoleProcWithPanel(t *testing.T) {
 	dir := t.TempDir()
 	port := freePort(t)
 	webPort := freePort(t)
-	srvPath := filepath.Join(dir, "server.json")
-	writeTestJSON(t, srvPath, map[string]any{
+	srvPath := filepath.Join(dir, "server.toml")
+	writeTestConfig(t, srvPath, map[string]any{
 		"token": "test-token", "bind_addr": "127.0.0.1", "bind_port": port,
 		"heartbeat_interval": 10, "heartbeat_timeout": 30,
 		"web_enabled": true, "web_addr": "127.0.0.1", "web_port": webPort,
@@ -208,73 +210,6 @@ func TestNewRoleProcWithPanel(t *testing.T) {
 	}
 }
 
-// TestNewRoleProcUnifiedWithPanel 验证统一配置接线：按 mode 运行对应角色，
-// 面板 /api/config 返回活动分片且 token 被掩码。
-func TestNewRoleProcUnifiedWithPanel(t *testing.T) {
-	dir := t.TempDir()
-	port := freePort(t)
-	webPort := freePort(t)
-	path := filepath.Join(dir, "nptunnel.json")
-	writeTestJSON(t, path, map[string]any{
-		"mode": "server",
-		"server": map[string]any{
-			"token": "s-token", "bind_addr": "127.0.0.1", "bind_port": port,
-			"heartbeat_interval": 10, "heartbeat_timeout": 30,
-			"web_enabled": true, "web_addr": "127.0.0.1", "web_port": webPort,
-		},
-		"client": map[string]any{"token": "c-token"},
-	})
-	p, err := NewRoleProcUnified(path)
-	if err != nil {
-		t.Fatalf("NewRoleProcUnified 失败: %v", err)
-	}
-	runErr := make(chan error, 1)
-	go func() { runErr <- p.Run() }()
-	t.Cleanup(p.Stop)
-
-	base := fmt.Sprintf("http://127.0.0.1:%d", webPort)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		resp, err := http.Get(base + "/api/status")
-		if err == nil {
-			var m map[string]any
-			if json.NewDecoder(resp.Body).Decode(&m) == nil && m["role"] == "server" {
-				resp.Body.Close()
-				break
-			}
-			resp.Body.Close()
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("面板未就绪")
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-
-	// /api/config 应返回 server 分片且 token 被掩码
-	resp, err := http.Get(base + "/api/config")
-	if err != nil {
-		t.Fatalf("GET /api/config: %v", err)
-	}
-	var cfg map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&cfg); err != nil {
-		t.Fatalf("解析配置失败: %v", err)
-	}
-	resp.Body.Close()
-	if cfg["token"] != config.TokenMask {
-		t.Errorf("token 未被掩码: %v", cfg["token"])
-	}
-	if cfg["bind_port"] != float64(port) {
-		t.Errorf("bind_port 异常: %v", cfg["bind_port"])
-	}
-
-	// mode 非法时应构造失败
-	bad := filepath.Join(dir, "bad.json")
-	writeTestJSON(t, bad, map[string]any{"mode": "bogus"})
-	if _, err := NewRoleProcUnified(bad); err == nil {
-		t.Error("非法 mode 应构造失败")
-	}
-}
-
 // freePort 分配一个空闲 TCP 端口。
 func freePort(t *testing.T) int {
 	t.Helper()
@@ -286,9 +221,9 @@ func freePort(t *testing.T) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
-func writeTestJSON(t *testing.T, path string, v any) {
+func writeTestConfig(t *testing.T, path string, v any) {
 	t.Helper()
-	data, err := json.Marshal(v)
+	data, err := toml.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
 	}

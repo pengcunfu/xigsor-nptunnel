@@ -24,7 +24,7 @@ func defaultDirs(home string, root, isWindows bool) (configDir, logDir string) {
 
 // resolveConfigPath 返回 install / run 实际使用的配置文件路径：
 // 显式 --config 转绝对路径（服务进程 CWD 不一定是期望目录），
-// 缺省用平台默认路径（<role>.json）。
+// 缺省用平台默认路径（<role>.toml）。
 func resolveConfigPath(opts Options) (string, error) {
 	if opts.ConfigPath != "" {
 		abs, err := filepath.Abs(opts.ConfigPath)
@@ -35,7 +35,7 @@ func resolveConfigPath(opts Options) (string, error) {
 	}
 	home, _ := os.UserHomeDir()
 	cfgDir, _ := defaultDirs(home, currentIsRoot(), currentIsWindows())
-	return filepath.Join(cfgDir, string(opts.Role)+".json"), nil
+	return filepath.Join(cfgDir, string(opts.Role)+".toml"), nil
 }
 
 // defaultLogPath 返回 Windows 服务模式的默认日志文件路径。

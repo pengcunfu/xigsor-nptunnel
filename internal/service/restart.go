@@ -7,14 +7,6 @@ import (
 	"nptunnel/internal/logging"
 )
 
-// RestartSelf 以相同参数重新启动当前进程（前台 / 交互式运行时的重启方式），
-// 供配置保存后自动重启生效等场景调用。
-func RestartSelf() { reexecWithArgs(os.Args[1:]) }
-
-// RestartSelfNoArgs 以无参数方式重启当前进程：用于初始配置向导保存后重启进入
-// 自动运行流程（读取统一配置文件直接运行），避免带上 setup 等子命令导致死循环。
-func RestartSelfNoArgs() { reexecWithArgs(nil) }
-
 // reexecSelf 以相同参数重新启动当前进程（前台 / 交互式运行时的重启方式）。
 // 仅在前台模式调用；受监督（systemd / Windows 服务）环境由守护进程负责拉起。
 func reexecSelf() { reexecWithArgs(os.Args[1:]) }

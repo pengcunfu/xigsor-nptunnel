@@ -25,12 +25,12 @@ type WebConfig struct {
 
 // Handlers 是面板各 API 的行为注入点，由调用方（service 接线）实现。
 type Handlers struct {
-	Role       string                 // "server" | "client"
-	Version    string                 // 版本号
-	Stats      func() any             // 返回角色统计对象
+	Role       string                         // "server" | "client"
+	Version    string                         // 版本号
+	Stats      func() any                     // 返回角色统计对象
 	GetConfig  func() (map[string]any, error) // 返回掩码后的配置对象
-	SaveConfig func(data []byte) error       // 校验并保存配置（成功后触发重启）
-	Restart    func()                 // 触发异步重启，立即返回
+	SaveConfig func(data []byte) error        // 校验并保存配置（成功后触发重启）
+	Restart    func()                         // 触发异步重启，立即返回
 }
 
 // Server 是一个监控面板 HTTP 服务器。

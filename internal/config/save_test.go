@@ -65,7 +65,7 @@ func TestValidateClientJSON(t *testing.T) {
 
 	// 隧道校验
 	if _, err := ValidateClientJSON(existing, mustJSON(t, map[string]any{
-		"token": "x",
+		"token":   "x",
 		"tunnels": []any{map[string]any{"name": "a", "type": "bad"}},
 	})); err == nil {
 		t.Error("期望非法隧道类型校验失败")
@@ -100,7 +100,7 @@ func TestConfigMapMasking(t *testing.T) {
 }
 
 func TestWriteConfigAtomic(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "server.json")
+	path := filepath.Join(t.TempDir(), "server.toml")
 	c := DefaultServer()
 	c.Token = "test-token"
 	if err := WriteConfigAtomic(path, c); err != nil {

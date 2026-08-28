@@ -1,10 +1,11 @@
 package service
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"nptunnel/internal/config"
 )
@@ -26,14 +27,14 @@ func writeDefaultConfig(opts Options, cfgPath string) (token string, generated b
 		tok := config.RandomToken()
 		cfg := config.DefaultServer()
 		cfg.Token = tok
-		if err := writeJSON(cfgPath, cfg); err != nil {
+		if err := writeConfig(cfgPath, cfg); err != nil {
 			return "", false, err
 		}
 		return tok, true, nil
 	case RoleClient:
 		cfg := config.DefaultClient()
 		cfg.Tunnels = []config.TunnelConfig{}
-		if err := writeJSON(cfgPath, cfg); err != nil {
+		if err := writeConfig(cfgPath, cfg); err != nil {
 			return "", false, err
 		}
 		return "", true, nil
@@ -41,10 +42,10 @@ func writeDefaultConfig(opts Options, cfgPath string) (token string, generated b
 	return "", false, fmt.Errorf("未知角色: %s", opts.Role)
 }
 
-func writeJSON(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
+func writeConfig(path string, v any) error {
+	data, err := toml.Marshal(v)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o644)
+	return os.WriteFile(path, data, 0o644)
 }

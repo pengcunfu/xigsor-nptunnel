@@ -88,7 +88,7 @@ func (c *Client) Stats() *ClientStats {
 			LocalAddr: net.JoinHostPort(t.LocalIP, strconv.Itoa(t.LocalPort)),
 		}
 		if st := c.snapshotTunnelStats(t.Name); st != nil {
-			ts.BytesIn = st.flow.BA.Load() + st.udpIn.Load()  // 用户→内网
+			ts.BytesIn = st.flow.BA.Load() + st.udpIn.Load()   // 用户→内网
 			ts.BytesOut = st.flow.AB.Load() + st.udpOut.Load() // 内网→用户
 			ts.ActiveConns = st.active.Load()
 		}

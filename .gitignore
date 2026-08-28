@@ -10,10 +10,9 @@ vendor/
 *.out
 
 # 运行时配置文件（可能包含敏感 token，默认不提交）
-# 示例配置见 configs/*.example.json / .env.example，如需提交实际配置请用 git add -f
-/server.json
-/client.json
-config.json
+# 示例配置见 configs/*.example.toml / scripts/.env.example，如需提交实际配置请用 git add -f
+/server.toml
+/client.toml
 *.ini
 
 # 部署脚本的敏感配置（含 SSH 密码）
@@ -31,3 +30,6 @@ test_*.py
 *_old.py
 *_backup.py
 *.sh
+
+# Python 缓存
+__pycache__/

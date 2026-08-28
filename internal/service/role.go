@@ -39,8 +39,8 @@ func (p *roleProc) Restarting() bool { return p.restarting.Load() }
 
 // roleSection 描述一个已解析好的角色运行分片：既包含角色实例的启停与统计，
 // 也包含配置的读取 / 保存入口与 Web 面板设置，供统一的接线函数使用。
-// 独立配置文件（server.json / client.json）与统一配置文件（nptunnel.json）
-// 都构造 roleSection 后复用同一套 Web 面板接线。
+// 服务端（server.toml）与客户端（client.toml）都构造 roleSection 后，
+// 复用同一套 Web 面板接线。
 type roleSection struct {
 	cfgName string
 	run     func() error
@@ -83,14 +83,9 @@ func newClientSection(cfg *config.ClientConfig, cfgPath string, saveCfg func([]b
 	}
 }
 
-// NewRoleProc 加载独立配置文件（server.json / client.json）并构造带监控面板的角色实例。
+// NewRoleProc 加载独立配置文件（server.toml / client.toml）并构造带监控面板的角色实例。
 func NewRoleProc(role Role, cfgPath string) (*roleProc, error) {
 	return buildRoleProc(role, cfgPath)
-}
-
-// NewRoleProcUnified 加载统一配置文件（nptunnel.json）并按 mode 构造角色实例。
-func NewRoleProcUnified(cfgPath string) (*roleProc, error) {
-	return buildRoleProcUnified(cfgPath)
 }
 
 // loadRole 加载配置文件并构造指定角色（委托给 buildRoleProc）。
@@ -126,35 +121,6 @@ func buildRoleProc(role Role, cfgPath string) (*roleProc, error) {
 				return err
 			}
 			return config.WriteConfigAtomic(cfgPath, next)
-		})
-	default:
-		return nil, fmt.Errorf("未知角色: %s", role)
-	}
-	return buildRoleProcFromSection(role, cfgPath, sec)
-}
-
-// buildRoleProcUnified 加载统一配置文件并按 mode 构造角色；
-// 面板保存配置时写回统一文件的对应分片，保留另一分片。
-func buildRoleProcUnified(cfgPath string) (*roleProc, error) {
-	cfgPath = absConfigPath(cfgPath)
-	cfg := config.DefaultUnified()
-	if err := cfg.Load(cfgPath); err != nil {
-		return nil, err
-	}
-	roleName, err := cfg.Role()
-	if err != nil {
-		return nil, err
-	}
-	role := Role(roleName)
-	var sec roleSection
-	switch role {
-	case RoleServer:
-		sec = newServerSection(&cfg.Server, cfgPath, func(data []byte) error {
-			return config.UpdateUnifiedRole(cfgPath, config.ModeServer, data)
-		})
-	case RoleClient:
-		sec = newClientSection(&cfg.Client, cfgPath, func(data []byte) error {
-			return config.UpdateUnifiedRole(cfgPath, config.ModeClient, data)
 		})
 	default:
 		return nil, fmt.Errorf("未知角色: %s", role)

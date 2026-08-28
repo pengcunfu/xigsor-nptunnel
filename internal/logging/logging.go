@@ -21,7 +21,7 @@ const (
 
 var (
 	mu      sync.Mutex
-	current = LevelInfo
+	current           = LevelInfo
 	out     io.Writer = os.Stdout
 	logger            = log.New(out, "", log.LstdFlags)
 )

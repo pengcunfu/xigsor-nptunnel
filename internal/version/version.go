@@ -2,4 +2,4 @@
 package version
 
 // Version 是 nptunnel 当前版本号。
-const Version = "0.3.0"
+const Version = "0.4.0"

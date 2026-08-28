@@ -1,35 +1,38 @@
-// Package config 负责加载与校验 nptunnel 的 JSON 配置文件。
+// Package config 负责加载与校验 nptunnel 的 TOML 配置文件。
+// 配置文件使用 TOML 格式（server.toml / client.toml）；
+// 监控面板与运行中保存配置的 Web 表单仍以 JSON 交互（见 save.go）。
 package config
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // TunnelConfig 描述一条穿透隧道。
 type TunnelConfig struct {
-	Name       string `json:"name"`
-	Type       string `json:"type"` // tcp | udp
-	LocalIP    string `json:"local_ip"`
-	LocalPort  int    `json:"local_port"`
-	RemotePort int    `json:"remote_port"`
+	Name       string `json:"name" toml:"name"`
+	Type       string `json:"type" toml:"type"` // tcp | udp
+	LocalIP    string `json:"local_ip" toml:"local_ip"`
+	LocalPort  int    `json:"local_port" toml:"local_port"`
+	RemotePort int    `json:"remote_port" toml:"remote_port"`
 }
 
 // ServerConfig 是服务端配置。
 type ServerConfig struct {
-	BindAddr          string `json:"bind_addr"`
-	BindPort          int    `json:"bind_port"`
-	Token             string `json:"token"`
-	HeartbeatInterval int    `json:"heartbeat_interval"` // 秒
-	HeartbeatTimeout  int    `json:"heartbeat_timeout"`  // 秒
-	LogLevel          string `json:"log_level"`
+	BindAddr          string `json:"bind_addr" toml:"bind_addr"`
+	BindPort          int    `json:"bind_port" toml:"bind_port"`
+	Token             string `json:"token" toml:"token"`
+	HeartbeatInterval int    `json:"heartbeat_interval" toml:"heartbeat_interval"` // 秒
+	HeartbeatTimeout  int    `json:"heartbeat_timeout" toml:"heartbeat_timeout"`   // 秒
+	LogLevel          string `json:"log_level" toml:"log_level"`
 
 	// Web 监控面板
-	WebEnabled bool   `json:"web_enabled"`
-	WebAddr    string `json:"web_addr"`
-	WebPort    int    `json:"web_port"`
-	WebToken   string `json:"web_token"` // 面板访问令牌（空 = 无鉴权）
+	WebEnabled bool   `json:"web_enabled" toml:"web_enabled"`
+	WebAddr    string `json:"web_addr" toml:"web_addr"`
+	WebPort    int    `json:"web_port" toml:"web_port"`
+	WebToken   string `json:"web_token" toml:"web_token"` // 面板访问令牌（空 = 无鉴权）
 }
 
 // DefaultServer 返回服务端默认配置。
@@ -48,14 +51,14 @@ func DefaultServer() *ServerConfig {
 	}
 }
 
-// Load 从 JSON 文件加载配置，缺失字段使用默认值。
+// Load 从 TOML 文件加载配置，缺失字段使用默认值。
 func (c *ServerConfig) Load(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("读取配置失败: %w", err)
 	}
 	def := DefaultServer()
-	if err := json.Unmarshal(data, def); err != nil {
+	if err := toml.Unmarshal(data, def); err != nil {
 		return fmt.Errorf("解析配置失败: %w", err)
 	}
 	*c = *def
@@ -97,21 +100,21 @@ func validateWeb(enabled bool, addr string, port, rolePort int) error {
 
 // ClientConfig 是客户端配置。
 type ClientConfig struct {
-	ServerAddr        string         `json:"server_addr"`
-	ServerPort        int            `json:"server_port"`
-	Token             string         `json:"token"`
-	Name              string         `json:"name"`
-	ReconnectDelay    int            `json:"reconnect_delay"` // 秒
-	HeartbeatInterval int            `json:"heartbeat_interval"`
-	HeartbeatTimeout  int            `json:"heartbeat_timeout"`
-	Tunnels           []TunnelConfig `json:"tunnels"`
-	LogLevel          string         `json:"log_level"`
+	ServerAddr        string         `json:"server_addr" toml:"server_addr"`
+	ServerPort        int            `json:"server_port" toml:"server_port"`
+	Token             string         `json:"token" toml:"token"`
+	Name              string         `json:"name" toml:"name"`
+	ReconnectDelay    int            `json:"reconnect_delay" toml:"reconnect_delay"` // 秒
+	HeartbeatInterval int            `json:"heartbeat_interval" toml:"heartbeat_interval"`
+	HeartbeatTimeout  int            `json:"heartbeat_timeout" toml:"heartbeat_timeout"`
+	Tunnels           []TunnelConfig `json:"tunnels" toml:"tunnels"`
+	LogLevel          string         `json:"log_level" toml:"log_level"`
 
 	// Web 监控面板
-	WebEnabled bool   `json:"web_enabled"`
-	WebAddr    string `json:"web_addr"`
-	WebPort    int    `json:"web_port"`
-	WebToken   string `json:"web_token"` // 面板访问令牌（空 = 无鉴权）
+	WebEnabled bool   `json:"web_enabled" toml:"web_enabled"`
+	WebAddr    string `json:"web_addr" toml:"web_addr"`
+	WebPort    int    `json:"web_port" toml:"web_port"`
+	WebToken   string `json:"web_token" toml:"web_token"` // 面板访问令牌（空 = 无鉴权）
 }
 
 // DefaultClient 返回客户端默认配置。
@@ -132,14 +135,14 @@ func DefaultClient() *ClientConfig {
 	}
 }
 
-// Load 从 JSON 文件加载客户端配置，缺失字段使用默认值。
+// Load 从 TOML 文件加载客户端配置，缺失字段使用默认值。
 func (c *ClientConfig) Load(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("读取配置失败: %w", err)
 	}
 	def := DefaultClient()
-	if err := json.Unmarshal(data, def); err != nil {
+	if err := toml.Unmarshal(data, def); err != nil {
 		return fmt.Errorf("解析配置失败: %w", err)
 	}
 	*c = *def

@@ -1,13 +1,14 @@
 # nptunnel
 
-一个用 Go 编写的**轻量级内网穿透工具**（TCP / UDP 转发），功能类似 frp，但更轻量、更简单——**仅依赖 golang.org/x/sys**（Go 官方扩展库，用于 Windows 服务；Linux 端仍零外部依赖），单文件二进制即可部署。
+一个用 Go 编写的**轻量级内网穿透工具**（TCP / UDP 转发），功能类似 frp，但更轻量、更简单——**仅依赖 golang.org/x/sys**（用于 Windows 服务）与 **go-toml**（TOML 配置解析），核心转发逻辑仍为纯标准库。
+
+从 v0.4.0 起，**服务端与客户端拆分为两个独立二进制**：`nptunnel-server` 使用服务端配置 `server.toml`，`nptunnel-client` 使用客户端配置 `client.toml`，职责单一、互不耦合。配置文件使用 **TOML** 格式。
 
 ## 特性
 
-- 🚀 **轻量高效**：几乎纯标准库实现（唯一依赖 golang.org/x/sys 用于 Windows 服务），单二进制（约 3MB）
-- 🛠️ **服务模式**：内置 `service` 子命令，支持安装 / 卸载 / 启动 / 停止 / 重启 / 状态查询（Linux systemd / Windows 服务）
-- ⚡ **双击即用**：无参数直接运行，自动读取统一配置；尚未配置时自动打开 Web 初始配置向导，浏览器中完成配置即可启动
-- 📄 **统一配置**：服务端与客户端共用一份 `nptunnel.json`（`mode` 决定角色），免去手工指定配置文件
+- 🚀 **轻量高效**：几乎纯标准库实现（唯一依赖 golang.org/x/sys 用于 Windows 服务）
+- 🔀 **拆分式二进制**：`nptunnel-server` / `nptunnel-client` 两个独立二进制，各自读取自己的配置（`server.toml` / `client.toml`），按需部署、互不携带
+- 🛠️ **服务模式**：两个二进制各自内置 `service` 子命令（角色已固定，无需 `--role`），支持安装 / 卸载 / 启动 / 停止 / 重启 / 状态查询（Linux systemd / Windows 服务）
 - 📊 **Web 监控面板**：服务端与客户端各内置监控面板，实时查看隧道流量 / 连接状态，表单化编辑配置并一键重启
 - 🔀 **TCP 转发**：任意 TCP 服务穿透（SSH、RDP、HTTP、数据库等）
 - 🌐 **UDP 转发**：任意 UDP 服务穿透（DNS、游戏、VoIP 等）
@@ -15,190 +16,180 @@
 - 🔄 **断线自动重连**：客户端与服务端断开后自动重连并恢复隧道
 - 💓 **心跳保活**：双向心跳检测，自动清理失效连接
 - 🖥️ **跨平台**：Windows / Linux / macOS，支持交叉编译
-- 📄 **JSON 配置**：简单直观的配置文件
+- 📄 **TOML 配置**：配置文件使用 TOML 格式，简单直观
 
 ## 架构
 
 ```
-公网用户 ──> [服务端 nptunnel server] ──控制/数据连接──> [客户端 nptunnel client] ──> 内网服务
-             (公网 IP 机器)                                (内网机器)
+公网用户 ──> [nptunnel-server] ──控制/数据连接──> [nptunnel-client] ──> 内网服务
+             (公网 IP 机器, server.toml)            (内网机器, client.toml)
 ```
 
-- **服务端**（`nptunnel server`）：部署在具有公网 IP 的机器上，为每个隧道监听公网端口。
-- **客户端**（`nptunnel client`）：部署在内网机器上，连接服务端并注册隧道，将公网流量转发到本地服务。
+- **服务端**（`nptunnel-server`）：部署在具有公网 IP 的机器上，为每个隧道监听公网端口，使用 `server.toml`。
+- **客户端**（`nptunnel-client`）：部署在内网机器上，连接服务端并注册隧道，将公网流量转发到本地服务，使用 `client.toml`。
 
 ## 快速开始
 
-### 1. 构建
+### 1. 构建（产物输出到 dist/）
 
 ```bash
 # Windows
-go build -trimpath -ldflags="-s -w" -o nptunnel.exe .
-# 或直接运行 build.bat
+scripts\build.bat
+# 或直接：
+go build -trimpath -ldflags="-s -w" -o dist/nptunnel-server.exe ./cmd/nptunnel-server
+go build -trimpath -ldflags="-s -w" -o dist/nptunnel-client.exe ./cmd/nptunnel-client
 
-# Linux / macOS
-make build
+# Linux / macOS（脚本位于 scripts/ 下）
+make -C scripts build       # 等价于 make -C scripts server client，产物在 dist/
 ```
 
-### 2. 双击即用（推荐）
-
-把 `nptunnel.exe` 放到任意目录，**双击运行**（无参数）即可：
-
-1. 若 exe 同目录已有 `nptunnel.json`（服务端与客户端共用的一份配置，`mode` 决定角色）→ 自动读取并直接运行；
-2. 若尚未配置 → 控制台显示 Web 初始配置向导地址（并自动打开浏览器，默认 `http://127.0.0.1:7676`），在页面中选择角色、填写表单、保存即自动启动；
-3. 之后再次双击即可直接运行；随时执行 `nptunnel setup` 可重新打开向导修改配置。
-
-> 提示：配置保存在 exe 同目录的 `nptunnel.json`，拷贝整个文件夹即可迁移；也可在监控面板（默认服务端 `7001` / 客户端 `7002` 端口）中表单化编辑并保存重启。
-
-### 3. 准备配置（手动 / CLI 方式）
-
-复制示例配置并修改：
+### 2. 准备配置（两个独立文件）
 
 ```bash
-cp configs/nptunnel.example.json nptunnel.json   # 统一配置（服务端 + 客户端）
-# 或使用独立的单角色配置：
-cp configs/server.example.json server.json   # 公网服务器上
-cp configs/client.example.json client.json   # 内网机器上
+cp configs/server.example.toml server.toml   # 公网服务器上（服务端配置）
+cp configs/client.example.toml client.toml   # 内网机器上（客户端配置）
 ```
 
-`server.json`（服务端）：
+`server.toml`（服务端，公网机器）：
 
-```json
-{
-  "bind_addr": "0.0.0.0",
-  "bind_port": 7000,
-  "token": "请修改为强随机令牌",
-  "heartbeat_interval": 10,
-  "heartbeat_timeout": 30,
-  "log_level": "info"
-}
+```toml
+bind_addr = "0.0.0.0"
+bind_port = 7000
+token = "请修改为强随机令牌"
+heartbeat_interval = 10
+heartbeat_timeout = 30
+log_level = "info"
 ```
 
-`client.json`（客户端）：
+`client.toml`（客户端，内网机器）：
 
-```json
-{
-  "server_addr": "你的公网服务器IP",
-  "server_port": 7000,
-  "token": "请修改为与服务端一致的令牌",
-  "name": "my-pc",
-  "reconnect_delay": 3,
-  "tunnels": [
-    {
-      "name": "ssh",
-      "type": "tcp",
-      "local_ip": "127.0.0.1",
-      "local_port": 22,
-      "remote_port": 2222
-    },
-    {
-      "name": "dns",
-      "type": "udp",
-      "local_ip": "127.0.0.1",
-      "local_port": 53,
-      "remote_port": 5353
-    }
-  ],
-  "log_level": "info"
-}
+```toml
+server_addr = "你的公网服务器IP"
+server_port = 7000
+token = "请修改为与服务端一致的令牌"
+name = "my-pc"
+reconnect_delay = 3
+heartbeat_interval = 10
+heartbeat_timeout = 30
+log_level = "info"
+
+[[tunnels]]
+name = "ssh"
+type = "tcp"
+local_ip = "127.0.0.1"
+local_port = 22
+remote_port = 2222
+
+[[tunnels]]
+name = "dns"
+type = "udp"
+local_ip = "127.0.0.1"
+local_port = 53
+remote_port = 5353
 ```
 
-### 4. 启动
+### 3. 启动
 
 ```bash
-# 双击 / 无参数：按 nptunnel.json 的 mode 自动运行（推荐）
-./nptunnel
+# 公网服务器上启动服务端（默认读取当前目录 server.toml）
+./nptunnel-server
+# 或指定配置文件
+./nptunnel-server -c /etc/nptunnel/server.toml
 
-# 或显式指定角色与独立配置文件
-./nptunnel server -c server.json    # 公网服务器上启动服务端
-./nptunnel client -c client.json    # 内网机器上启动客户端
+# 内网机器上启动客户端（默认读取当前目录 client.toml）
+./nptunnel-client
+# 或指定配置文件
+./nptunnel-client -c client.toml
 ```
 
 启动后，公网用户通过 `服务器IP:2222` 即可访问内网机器的 SSH（22 端口），通过 `服务器IP:5353` 可访问内网的 DNS 服务（53 端口）。
 
-### 5. 一键部署服务端到远程 Linux（测试用）
+### 4. 一键部署服务端到远程 Linux（测试用）
 
-`deploy_server.py` 通过 SSH 密码认证把服务端部署到远程 Linux，自动完成交叉编译、上传、启动与校验。**配置读取 `.env` 文件**（模板见 `.env.example`，`.env` 不会提交到 git）：
+`scripts/deploy_server.py` 通过 SSH 密码认证把**服务端二进制 `nptunnel-server`** 部署到远程 Linux，自动完成交叉编译、上传、启动与校验（交叉编译产物保留在 `dist/`）。**配置读取 `scripts/.env` 文件**（模板见 `scripts/.env.example`，`.env` 不会提交到 git）：
 
 ```bash
 # 依赖：Python 3.8+ 与 paramiko
 pip install paramiko
 
 # 1. 复制模板并填写远程 IP / 用户名 / 密码
-cp .env.example .env
+cp scripts/.env.example scripts/.env
 
 # 2. 直接运行（无需任何命令行参数）
-python deploy_server.py
+python scripts/deploy_server.py
 ```
 
 `.env` 支持字段：
 
 | 键 | 必填 | 说明 |
 |----|------|------|
-| `NP_HOST` / `NP_USER` / `NP_PASSWORD` | 是 | 远程 IP、SSH 用户名、密码（缺省会交互输入） |
-| `NP_PORT` | 否 | SSH 端口，默认 `22` |
-| `NP_ARCH` | 否 | `amd64` / `arm64`，默认 `amd64` |
-| `NP_TOKEN` | 否 | 指定 token；留空自动生成强随机令牌 |
-| `NP_CONFIG` | 否 | 复用本地 `server.json`；留空自动生成默认配置 |
-| `NP_BINARY` | 否 | 使用已有 Linux 二进制，跳过编译 |
-| `NP_INSTALL_DIR` / `NP_CONFIG_DIR` | 否 | 远程安装/配置目录（自动判断 root） |
-| `NP_NO_SYSTEMD` | 否 | `true` 强制 nohup 启动 |
-| `NP_DRY_RUN` | 否 | `true` 仅打印部署计划 |
+| `DEPLOY_HOST` / `DEPLOY_USER` / `DEPLOY_PASSWORD` | 是 | 远程 IP、SSH 用户名、密码（缺省会交互输入） |
+| `DEPLOY_PORT` | 否 | SSH 端口，默认 `22` |
+| `DEPLOY_ARCH` | 否 | `amd64` / `arm64`，默认 `amd64` |
+| `DEPLOY_TOKEN` | 否 | 指定 token；留空自动生成强随机令牌 |
+| `DEPLOY_CONFIG` | 否 | 复用本地 `server.toml`；留空自动生成默认配置 |
+| `DEPLOY_BINARY` | 否 | 使用已有的 Linux 服务端二进制，跳过编译 |
+| `DEPLOY_INSTALL_DIR` / `DEPLOY_CONFIG_DIR` | 否 | 远程安装/配置目录（自动判断 root） |
+| `DEPLOY_NO_SYSTEMD` | 否 | `true` 强制 nohup 启动 |
+| `DEPLOY_DRY_RUN` | 否 | `true` 仅打印部署计划 |
 
 - 部署位置：root + systemd 环境安装为 `nptunnel` 服务（开机自启）；否则 `nohup` 后台运行于 `~/nptunnel/`。
 - 未指定 token 时自动生成强随机令牌，部署完成后会打印，供配置客户端使用。
-- 已设置的环境变量优先级高于 `.env`（如 `set NP_PASSWORD=xxx` 后运行）。
+- 已设置的环境变量优先级高于 `.env`（如 `export DEPLOY_PASSWORD=xxx` 后运行）。
 
 ## 服务模式（systemd / Windows 服务）
 
-nptunnel 内置服务模式，可把 `server` / `client` 注册为系统服务，开机自启，由系统守护进程（systemd / SCM）管理崩溃重启。
+两个二进制都内置服务模式，把**各自的固定角色**注册为系统服务，开机自启，由系统守护进程（systemd / SCM）管理崩溃重启。角色已由二进制决定，因此不再需要 `--role` 选项。
 
 ```bash
-nptunnel service install    [--role server|client] [--config <路径>] [--name <服务名>] [--start] [--force]
-nptunnel service uninstall  [--role server|client] [--name <服务名>]
-nptunnel service start|stop|restart [--role server|client] [--name <服务名>]
-nptunnel service status     [--role server|client] [--name <服务名>]
-nptunnel service run        [--role server|client] [--config <路径>] [--name <服务名>]
+# 服务端（nptunnel-server）：
+nptunnel-server service install    [--config <路径>] [--name <服务名>] [--start] [--force]
+nptunnel-server service uninstall  [--config <路径>] [--name <服务名>]
+nptunnel-server service start|stop|restart [--config <路径>] [--name <服务名>]
+nptunnel-server service status     [--config <路径>] [--name <服务名>]
+nptunnel-server service run        [--config <路径>] [--name <服务名>]
+
+# 客户端（nptunnel-client）：命令完全相同，只是角色固定为客户端。
 ```
 
 - **Linux**：安装为 systemd 服务（root 用系统级单元 `/etc/systemd/system/`，非 root 用用户级单元 `~/.config/systemd/user/`），日志进 journald（`journalctl -u nptunnel-server -f`）。
 - **Windows**：安装为 SCM 服务（**需要管理员权限**），日志写入 `%ProgramData%\nptunnel\logs\nptunnel-<role>.log`。
 
-默认服务名 `nptunnel-<role>`；默认配置路径：Linux root `/etc/nptunnel/<role>.json`、非 root `~/nptunnel/<role>.json`、Windows `%ProgramData%\nptunnel\<role>.json`。
+默认服务名 `nptunnel-server` / `nptunnel-client`；默认配置路径：Linux root `/etc/nptunnel/<role>.toml`、非 root `~/nptunnel/<role>.toml`、Windows `%ProgramData%\nptunnel\<role>.toml`。
 
 `install` 时若配置文件不存在会自动生成：
 
-- **server**：生成默认配置 + 随机强 token（打印出来，需同步到所有客户端）；
-- **client**：生成占位模板（请编辑 `server_addr` / `token` / `tunnels` 后再启用）。
+- **服务端**：生成默认配置 + 随机强 token（打印出来，需同步到所有客户端）；
+- **客户端**：生成占位模板（请编辑 `server_addr` / `token` / `tunnels` 后再启用）。
 
 注意：
 
 - 服务注册使用安装时的**二进制绝对路径**，移动二进制后需 `uninstall` 再重新 `install`（`status` 会提示路径不一致）。
 - Linux 非 root 的用户级服务，重启后若不随用户启动，需执行 `loginctl enable-linger $USER` 开启常驻。
 - Windows 下 `service` 的 install / uninstall / start / stop / restart 需要管理员权限；未以管理员身份运行时，程序会自动请求 UAC 提权并以管理员身份重新执行（`status` / `run` 无需提权）。
-- `service run` 在交互会话中以前台方式运行（等价于 `server` / `client` 子命令），便于调试。
+- `service run` 在交互会话中以前台方式运行（等价于直接运行二进制），便于调试。
 
 **Windows 验证清单（管理员 PowerShell）**：
 
 ```powershell
-.\nptunnel.exe service install --role server          # 自动生成 %ProgramData%\nptunnel\server.json + token
-sc query nptunnel-server                               # RUNNING / AUTO_START
-.\nptunnel.exe service status --role server
-.\nptunnel.exe service restart --role server
+.\nptunnel-server.exe service install          # 自动生成 %ProgramData%\nptunnel\server.toml + token
+sc query nptunnel-server                       # RUNNING / AUTO_START
+.\nptunnel-server.exe service status
+.\nptunnel-server.exe service restart
 Get-Content "$env:ProgramData\nptunnel\logs\nptunnel-server.log"
-.\nptunnel.exe service stop --role server
-.\nptunnel.exe service uninstall --role server
+.\nptunnel-server.exe service stop
+.\nptunnel-server.exe service uninstall
 ```
 
 **Linux 验证清单**：
 
 ```bash
-sudo ./nptunnel service install --role server         # 自动生成 /etc/nptunnel/server.json + token
+sudo ./nptunnel-server service install         # 自动生成 /etc/nptunnel/server.toml + token
 systemctl status nptunnel-server && journalctl -u nptunnel-server -f
-sudo ./nptunnel service restart --role server
-sudo ./nptunnel service stop --role server
-sudo ./nptunnel service uninstall --role server
-# 非 root 客户端：./nptunnel service install --role client && systemctl --user status nptunnel-client
+sudo ./nptunnel-server service restart
+sudo ./nptunnel-server service stop
+sudo ./nptunnel-server service uninstall
+# 非 root 客户端：./nptunnel-client service install && systemctl --user status nptunnel-client
 ```
 
 ## 监控面板（Web 面板）
@@ -212,7 +203,7 @@ sudo ./nptunnel service uninstall --role server
 
 - **概览**：角色、版本、运行时长、Go 运行时信息、PID、主机名、配置路径。
 - **客户端 / 隧道**：在线客户端列表、每隧道实时流量（下行=公网用户→内网服务，上行=内网服务→公网用户）、活跃连接数、UDP 会话数。
-- **配置**：表单化编辑配置（服务端 / 客户端字段，客户端含动态隧道列表），**保存后自动重启进程生效**。
+- **配置**：表单化编辑本端配置（服务端 / 客户端字段，客户端含动态隧道列表），**保存后自动重启进程生效**。
 - **重启**：一键重启（systemd / Windows 服务模式下由守护进程自动拉起；前台运行自动以相同参数重新执行）。
 
 **鉴权**：通过配置文件设置 `web_token` 后，所有 `/api/*` 接口需要访问令牌（页面打开后按提示输入，或 URL 追加 `?token=<令牌>`）。
@@ -221,19 +212,7 @@ sudo ./nptunnel service uninstall --role server
 
 ## 配置说明
 
-### 统一配置 `nptunnel.json`（推荐）
-
-双击 / 无参数运行时读取**exe 同目录**的 `nptunnel.json`，服务端与客户端共用一份，`mode` 决定运行角色：
-
-| 字段 | 说明 |
-|------|------|
-| `mode` | `server` 或 `client`，决定本次运行角色；未配置时自动打开 Web 初始配置向导 |
-| `server` | 服务端配置对象，字段同下方 `server.json` 表 |
-| `client` | 客户端配置对象，字段同下方 `client.json` 表（含 `tunnels`） |
-
-运行中的监控面板编辑配置时，只会写回本文件**对应角色的分片**，另一分片与 `mode` 保持不变。示例见 `configs/nptunnel.example.json`。
-
-### 服务端 `server.json`
+### 服务端 `server.toml`
 
 | 字段 | 默认值 | 说明 |
 |------|--------|------|
@@ -248,7 +227,7 @@ sudo ./nptunnel service uninstall --role server
 | `web_port` | `7001` | 面板端口 |
 | `web_token` | `` | 面板访问令牌（空 = 无鉴权） |
 
-### 客户端 `client.json`
+### 客户端 `client.toml`
 
 | 字段 | 默认值 | 说明 |
 |------|--------|------|
@@ -280,28 +259,36 @@ go test ./...
 ```
 
 包含：
+
 - **协议层单元测试**：帧编码/解码、粘包处理、超限保护
-- **端到端集成测试**：真实起服务端 + 客户端 + 本地回显服务，验证 TCP / UDP 隧道转发
+- **配置 / 服务 / 面板单元测试**：配置校验与掩码、systemd 单元模板、Windows 服务 handler 生命周期、面板鉴权与 API
+- **端到端集成测试**（`internal/e2e`）：真实起服务端 + 客户端 + 本地回显服务，验证 TCP / UDP 隧道转发
 
 ## 项目结构
 
 ```
 nptunnel/
-├── main.go                    # 入口：双击/无参数自动运行、server / client / setup / service 子命令分发
+├── cmd/
+│   ├── nptunnel-server/           # 服务端二进制入口（固定角色，读 server.toml）
+│   └── nptunnel-client/           # 客户端二进制入口（固定角色，读 client.toml）
 ├── internal/
-│   ├── protocol/              # 通信协议（帧格式、消息类型、心跳、双向管道）
-│   ├── config/                # JSON 配置加载与校验（含统一配置 nptunnel.json）
-│   ├── server/                # 服务端实现（TCP 代理、UDP 中继）
-│   ├── client/                # 客户端实现（自动重连、隧道转发）
-│   ├── service/               # 服务模式（systemd / Windows 服务管理）
-│   ├── setup/                 # Web 初始配置向导（首次配置）
-│   ├── web/                   # 内置 Web 监控面板（API + 嵌入页面）
-│   ├── version/               # 版本号常量
-│   └── logging/               # 分级日志（支持重定向到文件）
-├── configs/                   # 示例配置
-├── build.bat                  # Windows 构建脚本
-├── Makefile                   # Linux/macOS 构建脚本
-└── e2e_test.go                # 端到端集成测试
+│   ├── cli/                       # 两个二进制的共享命令行入口（角色固定、无 --role）
+│   ├── protocol/                  # 通信协议（帧格式、消息类型、心跳、双向管道）
+│   ├── config/                    # TOML 配置加载与校验（server.toml / client.toml）
+│   ├── server/                    # 服务端实现（TCP 代理、UDP 中继）
+│   ├── client/                    # 客户端实现（自动重连、隧道转发）
+│   ├── service/                   # 服务模式（systemd / Windows 服务管理）
+│   ├── web/                       # 内置 Web 监控面板（API + 嵌入页面）
+│   ├── e2e/                       # 端到端集成测试
+│   ├── version/                   # 版本号常量
+│   └── logging/                   # 分级日志（支持重定向到文件）
+├── configs/                       # 示例配置（server.example.toml / client.example.toml）
+├── scripts/                       # 构建与部署脚本
+│   ├── build.bat                  # Windows 构建脚本（输出到 dist/）
+│   ├── Makefile                   # Linux/macOS 构建脚本（输出到 dist/）
+│   ├── deploy_server.py           # 服务端一键部署脚本（SSH）
+│   └── .env.example               # 部署脚本配置模板
+└── dist/                          # 编译产物（git 忽略）
 ```
 
 ## 安全说明
@@ -311,6 +298,14 @@ nptunnel/
 - 本工具用于合法用途（个人 NAS 访问、远程办公等），请遵守相关法律法规。
 
 ## 更新日志
+
+### v0.4.0 (2026-08-28)
+- **拆分二进制**：服务端与客户端从单一 `nptunnel` 二进制拆分为 `nptunnel-server` / `nptunnel-client` 两个独立二进制，各自只读自己的配置（`server.toml` / `client.toml`）
+- 移除统一配置 `nptunnel.json`、双击自动选角色与 Web 初始配置向导（`setup` 子命令），清理对应代码与示例
+- `service` 子命令不再需要 `--role`（角色由二进制固定）；systemd 单元 `ExecStart` 直接指向独立二进制
+- 项目结构改为 `cmd/nptunnel-server`、`cmd/nptunnel-client` 双入口，新增共享 `internal/cli` 命令行包
+- 编译产物统一输出到 `dist/`；构建与部署脚本（`build.bat` / `Makefile` / `deploy_server.py` / `.env.example`）集中到 `scripts/`
+- 配置文件改用 **TOML** 格式（`server.toml` / `client.toml`，引入 go-toml 依赖）；监控面板表单仍以 JSON 交互
 
 ### v0.3.0 (2026-08-27)
 - 新增统一配置文件 `nptunnel.json`：服务端与客户端共用一份，`mode` 决定运行角色；监控面板编辑配置只写回对应分片
@@ -324,9 +319,13 @@ nptunnel/
 - 隧道流量 / 连接 / UDP 会话计数与统计接口
 
 ### v0.2.0 (2026-08-27)
-- 新增服务模式：`nptunnel service install|uninstall|start|stop|restart|status|run`，支持 Linux systemd 与 Windows 服务，配置缺失自动生成
+- 新增服务模式：`service install|uninstall|start|stop|restart|status|run`，支持 Linux systemd 与 Windows 服务，配置缺失自动生成
 - 引入 golang.org/x/sys（用于 Windows 服务；Linux 仍零外部依赖）
 
 ### v0.1.0 (2026-08-27)
 - 首次发布：TCP / UDP 穿透、Token 认证、自动重连、心跳保活
 - 纯 Go 标准库实现，零第三方依赖
+
+
+
+

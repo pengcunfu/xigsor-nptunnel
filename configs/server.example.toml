@@ -1,0 +1,12 @@
+bind_addr = "0.0.0.0"
+bind_port = 7000
+token = "请修改为强随机令牌"
+heartbeat_interval = 10
+heartbeat_timeout = 30
+log_level = "info"
+
+# Web 监控面板
+web_enabled = true
+web_addr = "0.0.0.0"
+web_port = 7001
+web_token = "请设置面板访问令牌"
