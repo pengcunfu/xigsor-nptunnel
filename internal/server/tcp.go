@@ -16,7 +16,11 @@ func (s *Server) tcpAcceptLoop(c *Client, t *Tunnel) {
 		if err != nil {
 			return
 		}
-		protocol.TuneConn(conn)
+		if t.typ == protocol.TunnelRDP {
+			protocol.TuneRDPConn(conn)
+		} else {
+			protocol.TuneConn(conn)
+		}
 		select {
 		case t.pending <- conn:
 		case <-c.Done():
@@ -52,7 +56,7 @@ func (s *Server) serveDataConn(conn net.Conn, m *protocol.Message) {
 		return
 	}
 	t := c.tunnel(m.Tunnel)
-	if t == nil || t.typ != protocol.TunnelTCP {
+	if t == nil || (t.typ != protocol.TunnelTCP && t.typ != protocol.TunnelRDP) {
 		conn.Close()
 		return
 	}
@@ -77,6 +81,12 @@ func (s *Server) serveDataConn(conn net.Conn, m *protocol.Message) {
 	logging.Debugf("隧道 %s/%s 建立数据连接", c.name, t.name)
 	t.activeConns.Add(1)
 	defer t.activeConns.Add(-1)
-	// Pipe(user=公网用户, conn=客户端数据连接)：AB=用户->内网(bytes_in)，BA=内网->用户(bytes_out)
-	protocol.PipeCounted(user, conn, &t.stats)
+	if t.typ == protocol.TunnelRDP {
+		protocol.TuneRDPConn(conn)
+		// RDP 隧道使用专用小缓冲管道，降低交互式小包延迟。
+		protocol.PipeRDPCounted(user, conn, &t.stats)
+	} else {
+		// Pipe(user=公网用户, conn=客户端数据连接)：AB=用户->内网(bytes_in)，BA=内网->用户(bytes_out)
+		protocol.PipeCounted(user, conn, &t.stats)
+	}
 }

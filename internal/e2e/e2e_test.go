@@ -163,6 +163,61 @@ func TestEndToEndTCP(t *testing.T) {
 	}
 }
 
+// TestEndToEndRDP 验证 rdp 类型隧道端到端转发（走 TCP 链路 + RDP 专用调优）。
+func TestEndToEndRDP(t *testing.T) {
+	serverPort := freePort(t)
+	localPort := freePort(t)
+	remotePort := freePort(t)
+
+	localAddr := net.JoinHostPort("127.0.0.1", itoa(localPort))
+	startEchoServer(t, localAddr)
+
+	srv := server.New(&config.ServerConfig{
+		BindAddr: "127.0.0.1", BindPort: serverPort, Token: "test-token",
+		HeartbeatInterval: 2, HeartbeatTimeout: 6,
+	})
+	go srv.Run()
+	t.Cleanup(srv.Shutdown)
+
+	cli := client.New(&config.ClientConfig{
+		ServerAddr: "127.0.0.1", ServerPort: serverPort, Token: "test-token",
+		Name: "e2e-rdp", ReconnectDelay: 1,
+		Tunnels: []config.TunnelConfig{
+			{Name: "rdp", Type: "rdp", LocalIP: "127.0.0.1", LocalPort: localPort, RemotePort: remotePort},
+		},
+	})
+	t.Cleanup(cli.Stop)
+	go cli.Run()
+
+	remoteAddr := net.JoinHostPort("127.0.0.1", itoa(remotePort))
+	waitPort(t, "tcp", remoteAddr, 5*time.Second)
+
+	conn, err := net.DialTimeout("tcp", remoteAddr, 3*time.Second)
+	if err != nil {
+		t.Fatalf("连接 rdp 隧道失败: %v", err)
+	}
+	defer conn.Close()
+
+	payload := []byte("rdp tunnel 端到端 中文测试")
+	if _, err := conn.Write(payload); err != nil {
+		t.Fatalf("写入失败: %v", err)
+	}
+	got := make([]byte, len(payload))
+	if _, err := io.ReadFull(conn, got); err != nil {
+		t.Fatalf("读取回显失败: %v", err)
+	}
+	if string(got) != string(payload) {
+		t.Fatalf("rdp 回显不匹配: got %q want %q", got, payload)
+	}
+	t.Logf("rdp 隧道回显正确: %q", got)
+
+	// 类型应保持为 rdp 并出现在统计中。
+	ts := srv.Stats().Clients[0].Tunnels[0]
+	if ts.Type != "rdp" {
+		t.Errorf("隧道类型应为 rdp，得到 %q", ts.Type)
+	}
+}
+
 // TestEndToEndUDP 验证 UDP 隧道端到端转发。
 func TestEndToEndUDP(t *testing.T) {
 	serverPort := freePort(t)

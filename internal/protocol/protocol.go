@@ -44,6 +44,7 @@ const (
 const (
 	TunnelTCP = "tcp"
 	TunnelUDP = "udp"
+	TunnelRDP = "rdp"
 )
 
 // MaxFrameSize 限制单帧最大字节数，防止异常数据导致内存膨胀。
@@ -55,6 +56,13 @@ const (
 	socketBufferSize = 1 << 20 // 1 MiB
 	// copyBufferSize 是 Pipe 转发时单次拷贝的缓冲区大小（io.Copy 默认为 32KB）。
 	copyBufferSize = 128 * 1024
+	// rdpSocketBufferSize 是 RDP 隧道连接的收发缓冲区大小（字节）。
+	// RDP 是交互式协议，256KiB 足以吸收网络抖动，且比 1MiB 大缓冲延迟更低。
+	rdpSocketBufferSize = 256 << 10
+	// rdpCopyBufferSize 是 RDP 隧道专用的转发拷贝缓冲（字节）。
+	// 用更小的缓冲降低单次 Read 的批量聚合，配合禁用 Nagle 让键盘/鼠标输入
+	// 与屏幕刷新更快到达对端。
+	rdpCopyBufferSize = 32 * 1024
 )
 
 // Tunnel 描述一条穿透隧道（随 hello 消息上报给服务端）。
@@ -252,5 +260,21 @@ func TuneConn(conn net.Conn) net.Conn {
 	return conn
 }
 
+// TuneRDPConn 对 RDP 隧道的数据连接应用专用调优，面向 Windows 远程桌面
+// 这类交互式、低延迟协议：
+//   - 禁用 Nagle（小包即时发出，降低键盘/鼠标/画面刷新延迟）；
+//   - 启用 TCP KeepAlive，且间隔更短（15s），及时清理 RDP 断开后的死连接；
+//   - 使用 256KiB 收发缓冲，兼顾吞吐与交互延迟。
+func TuneRDPConn(conn net.Conn) net.Conn {
+	if tc, ok := conn.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(15 * time.Second)
+		_ = tc.SetReadBuffer(rdpSocketBufferSize)
+		_ = tc.SetWriteBuffer(rdpSocketBufferSize)
+	}
+	return conn
+}
+
 // Pipe 在 a 与 b 之间双向转发数据（不计数，保留 Linux splice 零拷贝快路径）。
-func Pipe(a, b net.Conn) { pipe(a, b, nil) }
+func Pipe(a, b net.Conn) { pipe(a, b, nil, copyBufferSize) }

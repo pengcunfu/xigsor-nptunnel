@@ -26,3 +26,10 @@ type = "udp"
 local_ip = "127.0.0.1"
 local_port = 53
 remote_port = 5353
+
+[[tunnels]]
+name = "rdp"
+type = "rdp"
+local_ip = "127.0.0.1"
+# rdp 专用：local_port 缺省为 3389（Windows 远程桌面），此处可省略
+remote_port = 3389

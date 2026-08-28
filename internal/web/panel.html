@@ -40,6 +40,7 @@
   .badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px}
   .badge.tcp{background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent)}
   .badge.udp{background:color-mix(in srgb, var(--ok) 14%, transparent);color:var(--ok)}
+.badge.rdp{background:color-mix(in srgb, #e67e22 18%, transparent);color:#e67e22}
   .badge.up{background:color-mix(in srgb, var(--ok) 14%, transparent);color:var(--ok)}
   .badge.down{background:color-mix(in srgb, var(--err) 14%, transparent);color:var(--err)}
   h2{font-size:16px;margin-bottom:12px;color:var(--accent)}
@@ -318,7 +319,7 @@ function renderTunnelRows(){
   box.innerHTML = state.tunnels.map((t,i)=>`
     <div class="trow">
       <input data-i="${i}" data-k="name" placeholder="名称" value="${esc(t.name)}">
-      <select data-i="${i}" data-k="type">${['tcp','udp'].map(o=>`<option ${o===t.type?'selected':''}>${o}</option>`).join('')}</select>
+      <select data-i="${i}" data-k="type">${['tcp','udp','rdp'].map(o=>`<option ${o===t.type?'selected':''}>${o}</option>`).join('')}</select>
       <input data-i="${i}" data-k="local_ip" placeholder="本地IP" value="${esc(t.local_ip||'127.0.0.1')}">
       <input data-i="${i}" data-k="local_port" placeholder="本地端口" type="number" value="${esc(t.local_port||'')}">
       <input data-i="${i}" data-k="remote_port" placeholder="远端端口" type="number" value="${esc(t.remote_port||'')}">

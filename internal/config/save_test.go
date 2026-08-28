@@ -126,3 +126,31 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return b
 }
+func TestValidateClientRDPTunnel(t *testing.T) {
+	existing := DefaultClient()
+	existing.Token = "cli-old"
+	next, err := ValidateClientJSON(existing, mustJSON(t, map[string]any{
+		"token": "x",
+		"tunnels": []any{
+			map[string]any{"name": "rdp", "type": "rdp", "remote_port": 3390},
+		},
+	}))
+	if err != nil {
+		t.Fatalf("rdp 隧道校验失败: %v", err)
+	}
+	var found bool
+	for _, tn := range next.Tunnels {
+		if tn.Name == "rdp" {
+			found = true
+			if tn.LocalPort != 3389 {
+				t.Errorf("rdp 隧道 local_port 应默认为 3389，得到 %d", tn.LocalPort)
+			}
+			if tn.RemotePort != 3390 {
+				t.Errorf("rdp 隧道 remote_port 应为 3390，得到 %d", tn.RemotePort)
+			}
+		}
+	}
+	if !found {
+		t.Error("未找到 rdp 隧道")
+	}
+}

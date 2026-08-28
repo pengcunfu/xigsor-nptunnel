@@ -166,8 +166,19 @@ func (c *ClientConfig) validate() error {
 			return fmt.Errorf("隧道名称重复: %s", t.Name)
 		}
 		seen[t.Name] = true
-		if t.Type != "tcp" && t.Type != "udp" {
-			return fmt.Errorf("隧道 %s 的类型 %q 不受支持（仅支持 tcp/udp）", t.Name, t.Type)
+		switch t.Type {
+		case "tcp", "udp", "rdp":
+		default:
+			return fmt.Errorf("隧道 %s 的类型 %q 不受支持（仅支持 tcp/udp/rdp）", t.Name, t.Type)
+		}
+		// rdp 面向 Windows 远程桌面：本地端口默认 3389，未指定远端端口时也默认 3389。
+		if t.Type == "rdp" {
+			if t.LocalPort == 0 {
+				t.LocalPort = 3389
+			}
+			if t.RemotePort == 0 {
+				t.RemotePort = 3389
+			}
 		}
 		if t.LocalPort <= 0 || t.LocalPort > 65535 {
 			return fmt.Errorf("隧道 %s 的 local_port 无效: %d", t.Name, t.LocalPort)

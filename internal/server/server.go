@@ -285,7 +285,7 @@ func (s *Server) setupTunnel(c *Client, t protocol.Tunnel) error {
 		remotePort: t.RemotePort,
 	}
 	switch t.Type {
-	case protocol.TunnelTCP:
+	case protocol.TunnelTCP, protocol.TunnelRDP:
 		tun.pending = make(chan net.Conn, pendingQueueCap)
 		ln, err := net.Listen("tcp", net.JoinHostPort("0.0.0.0", strconv.Itoa(t.RemotePort)))
 		if err != nil {

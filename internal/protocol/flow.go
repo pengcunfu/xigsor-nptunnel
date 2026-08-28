@@ -19,10 +19,14 @@ type FlowStats struct {
 // PipeCounted 在 a 与 b 之间双向转发数据并统计各方向字节数。
 // 注意：计数包装会禁用 Linux 的 splice 零拷贝快路径，改为带缓冲的用户态拷贝；
 // 对于 SSH / RDP / HTTP 等内网穿透场景，128KB 缓冲已足够。
-func PipeCounted(a, b net.Conn, st *FlowStats) { pipe(a, b, st) }
+func PipeCounted(a, b net.Conn, st *FlowStats) { pipe(a, b, st, copyBufferSize) }
+
+// PipeRDPCounted 是 PipeCounted 的 RDP 专用版本，使用更小的转发缓冲，
+// 面向 Windows 远程桌面等交互式小包协议（详见 TuneRDPConn）。
+func PipeRDPCounted(a, b net.Conn, st *FlowStats) { pipe(a, b, st, rdpCopyBufferSize) }
 
 // pipe 是双向转发的统一实现。st 为 nil 时保持原生 io.CopyBuffer 路径（splice 快路径）。
-func pipe(a, b net.Conn, st *FlowStats) {
+func pipe(a, b net.Conn, st *FlowStats, bufSize int) {
 	var once sync.Once
 	closeBoth := func() {
 		once.Do(func() {
@@ -36,23 +40,23 @@ func pipe(a, b net.Conn, st *FlowStats) {
 		go func() {
 			defer wg.Done()
 			defer closeBoth()
-			io.CopyBuffer(a, b, make([]byte, copyBufferSize))
+			io.CopyBuffer(a, b, make([]byte, bufSize))
 		}()
 		go func() {
 			defer wg.Done()
 			defer closeBoth()
-			io.CopyBuffer(b, a, make([]byte, copyBufferSize))
+			io.CopyBuffer(b, a, make([]byte, bufSize))
 		}()
 	} else {
 		go func() {
 			defer wg.Done()
 			defer closeBoth()
-			io.CopyBuffer(&countingWriter{w: a, n: &st.BA}, b, make([]byte, copyBufferSize))
+			io.CopyBuffer(&countingWriter{w: a, n: &st.BA}, b, make([]byte, bufSize))
 		}()
 		go func() {
 			defer wg.Done()
 			defer closeBoth()
-			io.CopyBuffer(&countingWriter{w: b, n: &st.AB}, a, make([]byte, copyBufferSize))
+			io.CopyBuffer(&countingWriter{w: b, n: &st.AB}, a, make([]byte, bufSize))
 		}()
 	}
 	wg.Wait()

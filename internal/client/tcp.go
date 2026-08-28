@@ -19,7 +19,7 @@ func (c *Client) handleOpenTunnel(sess *session, name string) {
 			break
 		}
 	}
-	if tcfg == nil || tcfg.Type != protocol.TunnelTCP {
+	if tcfg == nil || (tcfg.Type != protocol.TunnelTCP && tcfg.Type != protocol.TunnelRDP) {
 		return
 	}
 	go c.serveTCPConn(sess, tcfg)
@@ -34,7 +34,11 @@ func (c *Client) serveTCPConn(sess *session, tcfg *config.TunnelConfig) {
 		c.openDataConn(sess, tcfg.Name, "connect local "+localAddr+": "+err.Error())
 		return
 	}
-	protocol.TuneConn(local)
+	if tcfg.Type == protocol.TunnelRDP {
+		protocol.TuneRDPConn(local)
+	} else {
+		protocol.TuneConn(local)
+	}
 	dc, err := c.openDataConn(sess, tcfg.Name, "")
 	if err != nil {
 		local.Close()
@@ -46,7 +50,11 @@ func (c *Client) serveTCPConn(sess *session, tcfg *config.TunnelConfig) {
 	st.active.Add(1)
 	defer st.active.Add(-1)
 	// Pipe(local=内网服务, dc=服务端数据连接)：AB=内网->用户(bytes_out)，BA=用户->内网(bytes_in)
-	protocol.PipeCounted(local, dc, &st.flow)
+	if tcfg.Type == protocol.TunnelRDP {
+		protocol.PipeRDPCounted(local, dc, &st.flow)
+	} else {
+		protocol.PipeCounted(local, dc, &st.flow)
+	}
 }
 
 // openDataConn 向服务端建立一个数据连接并发送 new_conn 握手消息。
