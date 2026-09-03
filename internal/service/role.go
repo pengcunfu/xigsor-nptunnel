@@ -103,6 +103,7 @@ func buildRoleProc(role Role, cfgPath string) (*roleProc, error) {
 		if err := cfg.Load(cfgPath); err != nil {
 			return nil, err
 		}
+		ensureWebToken(cfg.WebEnabled, cfg.WebAddr, &cfg.WebToken)
 		sec = newServerSection(cfg, cfgPath, func(data []byte) error {
 			next, err := config.ValidateServerJSON(cfg, data)
 			if err != nil {
@@ -115,6 +116,7 @@ func buildRoleProc(role Role, cfgPath string) (*roleProc, error) {
 		if err := cfg.Load(cfgPath); err != nil {
 			return nil, err
 		}
+		ensureWebToken(cfg.WebEnabled, cfg.WebAddr, &cfg.WebToken)
 		sec = newClientSection(cfg, cfgPath, func(data []byte) error {
 			next, err := config.ValidateClientJSON(cfg, data)
 			if err != nil {
@@ -193,11 +195,18 @@ func buildRoleProcFromSection(role Role, cfgPath string, sec roleSection) (*role
 		webSrv = nil
 	} else if webSrv != nil {
 		logging.Infof("%s Web 面板已启动: http://%s", sec.cfgName, webSrv.Addr())
-		if sec.wc.Enabled && sec.wc.Token == "" && !isLoopback(sec.wc.Addr) {
-			logging.Warnf("面板未设置访问令牌（web_token），且监听在非回环地址 %s，请注意安全", sec.wc.Addr)
-		}
 	}
 	return proc, nil
+}
+
+// ensureWebToken 为公网可达的 Web 面板兜底：面板启用、监听非回环地址且未配置
+// web_token 时，自动生成强随机令牌，避免面板默认无鉴权裸奔。
+// 生成的令牌同步到配置对象：面板展示为掩码，在面板保存配置后持久化到文件。
+func ensureWebToken(enabled bool, addr string, tok *string) {
+	if enabled && *tok == "" && !isLoopback(addr) {
+		*tok = config.RandomToken()
+		logging.Warnf("面板未设置访问令牌（web_token）且监听非回环地址 %s，已自动生成随机令牌（在面板保存配置后可持久化）: %s", addr, *tok)
+	}
 }
 
 // isLoopback 判断监听地址是否为回环地址。

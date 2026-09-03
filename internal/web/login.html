@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>nptunnel 面板登录</title>
+<style>
+  /* 与 panel.html 一致的主题变量 */
+  :root{
+    --bg:#ffffff; --panel:#f4f6fa; --line:#d9e1ec;
+    --text:#1b2434; --muted:#5a6a84; --accent:#2f7fe0; --err:#d64747;
+  }
+  :root[data-theme="dark"]{
+    --bg:#0f1420; --panel:#171e2e; --line:#2a3550;
+    --text:#d7e0ef; --muted:#8b98b5; --accent:#4d9fff; --err:#f26d6d;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:28px 30px;width:320px}
+  h1{font-size:18px;font-weight:700;margin-bottom:4px}
+  p{color:var(--muted);font-size:13px;margin-bottom:16px}
+  input{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+  button{width:100%;background:var(--accent);color:#fff;border:none;border-radius:8px;padding:10px;cursor:pointer;font-size:14px}
+  button:hover{filter:brightness(1.1)}
+  .err{color:var(--err);font-size:13px;margin-bottom:10px;display:none}
+</style>
+<script>
+  var th = localStorage.getItem('nptunnel_theme');
+  if (th) document.documentElement.dataset.theme = th;
+</script>
+</head>
+<body>
+  <div class="box">
+    <h1>nptunnel 监控面板</h1>
+    <p>请输入访问令牌</p>
+    <div class="err" id="err">令牌无效，请重试</div>
+    <input type="password" id="tok" autocomplete="off" autofocus placeholder="面板访问令牌">
+    <button onclick="submitToken()">进入面板</button>
+  </div>
+<script>
+  var params = new URLSearchParams(location.search);
+  var stored = localStorage.getItem('nptunnel_token') || '';
+  if (params.get('token')) {
+    // 携带 token 仍显示本页 => 令牌被拒绝，清除无效的本地令牌由用户重输
+    localStorage.removeItem('nptunnel_token');
+    document.getElementById('err').style.display = 'block';
+  } else if (stored) {
+    // 有已保存的令牌（如 Cookie 丢失的兜底）则直接带上重试，免去手动输入
+    location.replace(location.pathname + '?token=' + encodeURIComponent(stored));
+  }
+  function submitToken(){
+    var t = document.getElementById('tok').value.trim();
+    if (!t) return;
+    localStorage.setItem('nptunnel_token', t);
+    location.href = location.pathname + '?token=' + encodeURIComponent(t);
+  }
+  document.getElementById('tok').addEventListener('keydown', function(e){ if (e.key === 'Enter') submitToken(); });
+</script>
+</body>
+</html>

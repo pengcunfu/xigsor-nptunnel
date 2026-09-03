@@ -159,6 +159,7 @@ def get_settings():
         "port": int(s("DEPLOY_PORT", "22")),
         "config": s("DEPLOY_CONFIG"),
         "token": s("DEPLOY_TOKEN"),
+        "web_token": s("DEPLOY_WEB_TOKEN"),
         "arch": arch,
         "binary": s("DEPLOY_BINARY"),
         "install_dir": s("DEPLOY_INSTALL_DIR"),
@@ -185,10 +186,15 @@ def build_binary(arch, binary_path):
     log(f"     完成，二进制大小 {size:.0f} KiB")
 
 
+def is_loopback(addr):
+    """判断监听地址是否为回环地址（与 Go 侧 isLoopback 保持一致）。"""
+    return addr in ("127.0.0.1", "::1", "localhost")
+
+
 # ---------------------------------------------------------------------------
-# 步骤 2：准备服务端配置（缺失 token 时自动生成强随机令牌）
+# 步骤 2：准备服务端配置（缺失 token / 面板令牌时自动生成强随机令牌）
 # ---------------------------------------------------------------------------
-def prepare_config(config_path, token, preserve=None):
+def prepare_config(config_path, token, web_token=None, preserve=None):
     """返回 (本地临时配置文件路径, 生效的 token, 生效的 bind_port, 面板配置 dict)。
 
     preserve 为重生成时的远端配置 dict（含 web_* 字段），避免重部署丢面板配置。
@@ -211,7 +217,7 @@ def prepare_config(config_path, token, preserve=None):
             user_cfg = parse_toml(f.read())
         cfg.update(user_cfg)
     elif preserve:
-        # 未提供本地配置时，保留远端已有 web_* 配置（面板 token / 端口等）
+        # 未提供本地配置时，保留远端已有 web_* 配置（面板令牌 / 端口等）
         for k in ("web_enabled", "web_addr", "web_port", "web_token"):
             if k in preserve and preserve[k] is not None and preserve[k] != "":
                 cfg[k] = preserve[k]
@@ -222,6 +228,15 @@ def prepare_config(config_path, token, preserve=None):
         cfg["token"] = secrets.token_urlsafe(24)
         log("==> 未指定 token 或为占位符，已自动生成：%s" % cfg["token"])
 
+    # 面板令牌：显式指定优先；否则面板监听非回环地址（公网可达）且未设置时自动生成，
+    # 避免部署后面板默认无鉴权（服务端默认 web_addr=0.0.0.0 公网可达）。
+    if web_token:
+        cfg["web_token"] = web_token
+    elif cfg.get("web_enabled") and not is_loopback(cfg.get("web_addr", "")) and not cfg.get("web_token"):
+        cfg["web_token"] = secrets.token_urlsafe(24)
+        log("==> 面板监听非回环地址 %s 且未设置 web_token，已自动生成：" % cfg.get("web_addr"))
+        log("    %s" % cfg["web_token"])
+
     cfg.setdefault("bind_port", defaults["bind_port"])
 
     fd, tmp_path = tempfile.mkstemp(suffix="-server.toml", prefix="nptunnel-")
@@ -230,6 +245,7 @@ def prepare_config(config_path, token, preserve=None):
     return tmp_path, cfg["token"], cfg["bind_port"], {
         "web_enabled": cfg.get("web_enabled"),
         "web_port": cfg.get("web_port"),
+        "web_token": cfg.get("web_token", ""),
     }
 
 
@@ -372,6 +388,7 @@ def main():
         log(f"   架构      : {cfg['arch']}")
         log(f"   本地配置  : {cfg['config'] or '(自动生成)'}")
         log(f"   token     : {cfg['token'] or '(自动生成)'}")
+        log(f"   web_token : {cfg['web_token'] or '(自动生成)'}")
         return 0
 
     # 交互式补全必填项
@@ -409,8 +426,9 @@ def main():
             # 复用远端已有 token 与 web_* 配置，避免重部署导致客户端失联 / 面板配置丢失
             remote_cfg = remote_config(ssh, remote_conf)
             token = cfg["token"] or (remote_cfg.get("token") or None)
+            web_token = cfg["web_token"] or (remote_cfg.get("web_token") or None)
             tmp_conf, final_token, bind_port, web_cfg = prepare_config(
-                cfg["config"], token, preserve=remote_cfg)
+                cfg["config"], token, web_token=web_token, preserve=remote_cfg)
 
             log("==> 上传二进制与配置")
             run_remote(ssh, f"mkdir -p {bin_dir} {conf_dir}")
@@ -445,6 +463,8 @@ def main():
     log(f"  token      : {final_token}")
     if web_cfg.get("web_enabled"):
         log(f"  监控面板   : http://{host}:{web_cfg['web_port']}/")
+        if web_cfg.get("web_token"):
+            log(f"  面板令牌   : {web_cfg['web_token']}")
     log("")
     log("客户端配置 client.toml 参考：")
     log(f'  {{ "server_addr": "{host}", "server_port": {bind_port}, "token": "{final_token}", ... }}')

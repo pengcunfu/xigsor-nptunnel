@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -76,9 +78,100 @@ func TestAuth(t *testing.T) {
 	if resp, _ := doRequest(t, "GET", base+"/api/status?token=secret", "", nil); resp.StatusCode != http.StatusOK {
 		t.Errorf("query token 期望 200, got %d", resp.StatusCode)
 	}
-	// 面板页面本身公开
-	if resp, _ := doRequest(t, "GET", base+"/", "", nil); resp.StatusCode != http.StatusOK {
-		t.Errorf("面板页面期望 200, got %d", resp.StatusCode)
+	// 面板页面：配置令牌后同样需要鉴权
+	if resp, _ := doRequest(t, "GET", base+"/", "", nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("无 token 面板页期望 401, got %d", resp.StatusCode)
+	}
+	if resp, _ := doRequest(t, "GET", base+"/", "secret", nil); resp.StatusCode != http.StatusOK {
+		t.Errorf("正确 token 面板页期望 200, got %d", resp.StatusCode)
+	}
+}
+
+// mustURL 解析 URL 供 CookieJar 使用。
+func mustURL(t *testing.T, s string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(s)
+	if err != nil {
+		t.Fatalf("解析 URL %s: %v", s, err)
+	}
+	return u
+}
+
+// TestCookieAuth 校验首次鉴权后种下持久化 Cookie，后续访问仅凭 Cookie 免输入。
+func TestCookieAuth(t *testing.T) {
+	s := newTestServer(t, WebConfig{Enabled: true, Addr: "127.0.0.1", Port: 0, Token: "secret"})
+	base := "http://" + s.Addr()
+
+	// 首次带令牌访问面板页 => 应种下令牌 Cookie
+	resp, _ := doRequest(t, "GET", base+"/", "secret", nil)
+	var c *http.Cookie
+	for _, cc := range resp.Cookies() {
+		if cc.Name == tokenCookie {
+			c = cc
+		}
+	}
+	if c == nil || c.Value != "secret" {
+		t.Fatalf("期望种下令牌 Cookie, got %v", resp.Cookies())
+	}
+	if !c.HttpOnly {
+		t.Error("令牌 Cookie 应为 HttpOnly")
+	}
+
+	// 仅凭 Cookie 访问首页与 API（不带 header/query）
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar.SetCookies(mustURL(t, base), []*http.Cookie{c})
+	client := &http.Client{Jar: jar}
+	for _, path := range []string{"/", "/api/status", "/api/config"} {
+		r, err := client.Get(base + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		r.Body.Close()
+		if r.StatusCode != http.StatusOK {
+			t.Errorf("仅凭 Cookie 访问 %s 期望 200, got %d", path, r.StatusCode)
+		}
+	}
+
+	// 错误 Cookie 不应被接受
+	req, _ := http.NewRequest("GET", base+"/api/status", nil)
+	req.AddCookie(&http.Cookie{Name: tokenCookie, Value: "wrong"})
+	r2, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2.Body.Close()
+	if r2.StatusCode != http.StatusUnauthorized {
+		t.Errorf("错误 Cookie 期望 401, got %d", r2.StatusCode)
+	}
+}
+
+// TestPanelLoginGate 校验未通过鉴权时只返回登录页，不含任何面板内容。
+func TestPanelLoginGate(t *testing.T) {
+	s := newTestServer(t, WebConfig{Enabled: true, Addr: "127.0.0.1", Port: 0, Token: "secret"})
+	base := "http://" + s.Addr()
+
+	resp, body := doRequest(t, "GET", base+"/", "", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("无 token 面板页期望 401, got %d", resp.StatusCode)
+	}
+	if !strings.Contains(string(body), "访问令牌") {
+		t.Error("登录页缺少令牌输入提示")
+	}
+	for _, marker := range []string{"概览", "客户端", "隧道", "配置", "api/status", "restart"} {
+		if strings.Contains(string(body), marker) {
+			t.Errorf("登录页不应包含面板内容标记: %s", marker)
+		}
+	}
+	// 正确令牌应返回完整面板
+	resp, body = doRequest(t, "GET", base+"/", "secret", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("正确 token 面板页期望 200, got %d", resp.StatusCode)
+	}
+	if !strings.Contains(string(body), "概览") {
+		t.Error("正确令牌后应返回完整面板内容")
 	}
 }
 

@@ -99,6 +99,8 @@
 "use strict";
 let token = localStorage.getItem('nptunnel_token') || new URLSearchParams(location.search).get('token') || '';
 if (!localStorage.getItem('nptunnel_token') && token) localStorage.setItem('nptunnel_token', token);
+// 令牌已存入 localStorage，从地址栏移除 ?token=，避免残留于历史记录 / Referer
+if (new URLSearchParams(location.search).get('token')) history.replaceState(null, '', location.pathname);
 let state = { role: null, status: null, cfg: null, tunnels: [] };
 
 /* ---------- 主题（默认浅色，选择记忆在 localStorage） ---------- */

@@ -15,8 +15,19 @@ import (
 //go:embed panel.html
 var panelHTML []byte
 
+//go:embed login.html
+var loginHTML []byte
+
+// tokenCookie 是面板鉴权用的持久化 Cookie 名：首次成功鉴权后种下，
+// 后续访问（含首页 GET /）由浏览器自动携带，无需每次手动输入令牌。
+const tokenCookie = "nptunnel_token"
+
+// tokenCookieMaxAge 是令牌 Cookie 的存活秒数（30 天）。
+const tokenCookieMaxAge = 30 * 24 * 3600
+
 // routes 注册面板路由（Go 1.22+ 方法模式）。
-// 面板页面本身公开（仅静态外壳，不含数据）；所有 /api/* 接口均需鉴权。
+// 配置 web_token 时，面板页面与所有 /api/* 接口均需鉴权；
+// 未通过鉴权的 / 仅返回最小登录页（不含任何面板内容）。
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", s.handlePanel)
@@ -27,15 +38,18 @@ func (s *Server) routes() http.Handler {
 	return mux
 }
 
-// auth 是面板访问鉴权中间件：web_token 非空时要求 X-Panel-Token 头或 ?token= 参数。
+// auth 是面板访问鉴权中间件：web_token 非空时要求 X-Panel-Token 头、?token= 参数
+// 或持久化令牌 Cookie 之一通过校验；通过后种下 Cookie 以便后续访问免输入。
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.Token != "" && !s.authorized(r) {
+			s.clearTokenCookie(w)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
 				"error": "未授权：请在 URL 加 ?token= 或设置 X-Panel-Token 请求头",
 			})
 			return
 		}
+		s.setTokenCookie(w, r)
 		next(w, r)
 	}
 }
@@ -46,9 +60,41 @@ func (s *Server) authorized(r *http.Request) bool {
 		token = r.URL.Query().Get("token")
 	}
 	if token == "" {
+		if c, err := r.Cookie(tokenCookie); err == nil {
+			token = c.Value
+		}
+	}
+	if token == "" {
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.Token)) == 1
+}
+
+// setTokenCookie 在鉴权通过后种下持久化令牌 Cookie（HttpOnly，30 天有效期）。
+func (s *Server) setTokenCookie(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Token == "" {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     tokenCookie,
+		Value:    s.cfg.Token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   r.TLS != nil,
+		MaxAge:   tokenCookieMaxAge,
+	})
+}
+
+// clearTokenCookie 清除持久化令牌 Cookie（未授权时调用，避免失效令牌反复携带）。
+func (s *Server) clearTokenCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     tokenCookie,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		MaxAge:   -1,
+	})
 }
 
 // writeJSON 以统一格式输出 JSON 响应。
@@ -59,9 +105,18 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 }
 
 // handlePanel 返回内嵌面板页面。
-func (s *Server) handlePanel(w http.ResponseWriter, _ *http.Request) {
+// 配置了访问令牌（web_token）且请求未通过鉴权时，只返回最小登录页（不含任何面板内容），
+// 避免面板外壳与数据在输入令牌前对外暴露；通过鉴权后种下 Cookie，后续访问免输入。
+func (s *Server) handlePanel(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	if s.cfg.Token != "" && !s.authorized(r) {
+		s.clearTokenCookie(w)
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write(loginHTML)
+		return
+	}
+	s.setTokenCookie(w, r)
 	_, _ = w.Write(panelHTML)
 }
 
