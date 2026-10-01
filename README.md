@@ -40,9 +40,21 @@ scripts\build.bat
 go build -trimpath -ldflags="-s -w" -o dist/nptunnel-server.exe ./cmd/nptunnel-server
 go build -trimpath -ldflags="-s -w" -o dist/nptunnel-client.exe ./cmd/nptunnel-client
 
-# Linux / macOS（脚本位于 scripts/ 下）
-make -C scripts build       # 等价于 make -C scripts server client，产物在 dist/
+# 在仓库根目录执行（Linux / macOS / Git Bash / PowerShell / cmd 均可）
+make build                  # 等价于 make server client，产物在 dist/
+make                        # 不带目标时打印全部可用命令（help）
 ```
+
+根目录 `Makefile` 汇总了构建、测试、本地运行、系统服务与远程部署等命令，`make` 后不带目标即可查看：
+
+```bash
+make help                   # 列出全部命令
+make test                   # 运行全部测试
+make cross-linux            # 交叉编译 Linux amd64 服务端 + 客户端
+make deploy                 # 部署服务端到远程 Linux（读取 scripts/.env）
+```
+
+> 该 Makefile 同时兼容 POSIX shell 与 Windows `cmd.exe`：Windows 下若 PATH 中没有 `sh.exe`（例如直接从 PowerShell 调用 make），make 会退回 `cmd.exe`，此时 Makefile 会自动切换到 `if exist` / `rmdir /s /q` 等 cmd 语法。`scripts\build.bat` 仍可作为纯 Windows 构建入口。
 
 ### 2. 准备配置（两个独立文件）
 
@@ -284,9 +296,9 @@ nptunnel/
 │   ├── version/                   # 版本号常量
 │   └── logging/                   # 分级日志（支持重定向到文件）
 ├── configs/                       # 示例配置（server.example.toml / client.example.toml）
+├── Makefile                       # 构建 / 测试 / 运行 / 服务 / 部署 命令（make help 查看）
 ├── scripts/                       # 构建与部署脚本
 │   ├── build.bat                  # Windows 构建脚本（输出到 dist/）
-│   ├── Makefile                   # Linux/macOS 构建脚本（输出到 dist/）
 │   ├── deploy_server.py           # 服务端一键部署脚本（SSH）
 │   └── .env.example               # 部署脚本配置模板
 └── dist/                          # 编译产物（git 忽略）
