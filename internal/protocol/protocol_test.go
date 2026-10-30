@@ -2,8 +2,10 @@ package protocol
 
 import (
 	"bytes"
+	"net"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestControlFrameRoundTrip(t *testing.T) {
@@ -52,6 +54,23 @@ func TestReadFramePartialData(t *testing.T) {
 	}
 	if kind != KindUDP || !bytes.Equal(got, payload) {
 		t.Fatalf("mismatch: kind=%d got=%q want=%q", kind, got, payload)
+	}
+}
+
+func TestControlConnSendWriteTimeout(t *testing.T) {
+	// 对端不读取时，Send 必须因写超时返回，而不是永久阻塞。
+	// 否则 KeepAlive 会卡在 Send 里，来不及判定连接失效并触发重连。
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	cc := NewControlConn(a, 10*time.Millisecond, 30*time.Millisecond)
+
+	start := time.Now()
+	if err := cc.Send(&Message{Type: TypeHeartbeat}); err == nil {
+		t.Fatal("对端不读取时应返回写超时错误")
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("Send 阻塞了 %v，写超时未生效", d)
 	}
 }
 

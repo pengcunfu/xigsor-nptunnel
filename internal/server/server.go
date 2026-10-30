@@ -26,6 +26,9 @@ const (
 
 	udpSessionTTL      = 120 * time.Second
 	udpSessionSweepInt = 60 * time.Second
+	// udpRelayWriteTimeout 限制向 UDP 中继连接写帧的耗时，避免对端失联时
+	// udpReadLoop 永久阻塞、整条 UDP 隧道静默失效。
+	udpRelayWriteTimeout = 5 * time.Second
 )
 
 // Server 是 nptunnel 服务端。
@@ -35,6 +38,10 @@ type Server struct {
 	listener net.Listener
 	mu       sync.Mutex
 	clients  map[string]*Client
+	// lifecycleMu 串行化同名客户端的“关闭旧连接 → 注册新连接 → 建立隧道监听”。
+	// 这几步必须原子完成：旧连接的监听器释放与新连接的 listen 用的是同一个端口，
+	// 交错执行会让新连接拿到 EADDRINUSE（见 registerClient）。
+	lifecycleMu sync.Mutex
 }
 
 // SetConfigPath 记录配置文件的绝对路径（供监控面板展示）。
@@ -49,6 +56,11 @@ type Client struct {
 	tunnels     map[string]*Tunnel
 	closeOnce   sync.Once
 	done        chan struct{}
+
+	// teardownOnce 保证隧道监听器只被关闭一轮；teardownDone 在该轮关闭完成后关闭，
+	// 供同名客户端重连时同步等待旧监听器释放（避免新连接 listen 时 EADDRINUSE）。
+	teardownOnce sync.Once
+	teardownDone chan struct{}
 }
 
 // Close 关闭客户端及其全部隧道（幂等）。
@@ -197,37 +209,12 @@ func (s *Server) serveClient(conn net.Conn, hello *protocol.Message) {
 		time.Duration(s.cfg.HeartbeatInterval)*time.Second,
 		time.Duration(s.cfg.HeartbeatTimeout)*time.Second)
 
-	// 同名客户端重复连接时踢掉旧连接。
-	s.mu.Lock()
-	if old, ok := s.clients[hello.Name]; ok {
-		s.mu.Unlock()
-		logging.Warnf("客户端 %q 重复连接，关闭旧连接", hello.Name)
-		old.Close()
-		s.mu.Lock()
-	}
-	client := &Client{
-		name:        hello.Name,
-		conn:        cc,
-		connectedAt: time.Now(),
-		tunnels:     make(map[string]*Tunnel),
-		done:        make(chan struct{}),
-	}
-	s.clients[hello.Name] = client
-	s.mu.Unlock()
-	defer s.removeClient(hello.Name)
-	defer s.teardownClient(client)
-
-	if err := cc.Send(&protocol.Message{Type: protocol.TypeHelloAck, OK: true}); err != nil {
-		client.Close()
+	client := s.registerClient(hello.Name, cc, hello.Tunnels)
+	if client == nil {
 		return
 	}
-	logging.Infof("客户端 %q 已连接，注册 %d 个隧道", hello.Name, len(hello.Tunnels))
-
-	for _, t := range hello.Tunnels {
-		if err := s.setupTunnel(client, t); err != nil {
-			logging.Errorf("客户端 %q 隧道 %s 设置失败: %v", hello.Name, t.Name, err)
-		}
-	}
+	defer s.removeClient(client)
+	defer s.teardownClient(client)
 
 	go s.clientReadLoop(client)
 	go cc.KeepAlive(client.Done())
@@ -236,11 +223,84 @@ func (s *Server) serveClient(conn net.Conn, hello *protocol.Message) {
 	logging.Infof("客户端 %q 已断开", hello.Name)
 }
 
-// removeClient 从注册表中移除客户端。
-func (s *Server) removeClient(name string) {
+// registerClient 在生命周期锁内完成“关闭同名旧连接 → 注册新连接 → 建立隧道监听”。
+//
+// 这三步必须在同一个临界区里做完。客户端断线后 3 秒内就会重连，而服务端往往还没
+// 察觉旧 TCP 连接已死（NAT/代理静默丢包），于是出现同名“重复连接”。旧连接的
+// 监听器是异步关闭的，若新连接在此之后才 listen 同一端口，就会拿到
+// EADDRINUSE；此时新连接虽被注册、控制连接也保持心跳，但没有任何隧道监听器，
+// 表现为“客户端显示已连接、隧道却完全不通”，直到下一次重连才恢复。
+func (s *Server) registerClient(name string, cc *protocol.ControlConn, tunnels []protocol.Tunnel) *Client {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+
+	if old, ok := s.clients[name]; ok {
+		logging.Warnf("客户端 %q 重复连接，关闭旧连接", name)
+		old.Close()
+		s.teardownClient(old) // 同步等待旧连接的全部监听器关闭，释放端口
+	}
+
+	client := &Client{
+		name:         name,
+		conn:         cc,
+		connectedAt:  time.Now(),
+		tunnels:      make(map[string]*Tunnel),
+		done:         make(chan struct{}),
+		teardownDone: make(chan struct{}),
+	}
 	s.mu.Lock()
-	delete(s.clients, name)
+	s.clients[name] = client
 	s.mu.Unlock()
+
+	if err := cc.Send(&protocol.Message{Type: protocol.TypeHelloAck, OK: true}); err != nil {
+		client.Close()
+		s.removeClient(client)
+		return nil
+	}
+	logging.Infof("客户端 %q 已连接，注册 %d 个隧道", name, len(tunnels))
+
+	for _, t := range tunnels {
+		s.setupTunnelWithRetry(client, t)
+	}
+	return client
+}
+
+// removeClient 从注册表中移除客户端。只删除仍指向 c 的条目：
+// 旧连接的清理晚于新连接注册时，不能把同名的活跃新连接一并删掉。
+func (s *Server) removeClient(c *Client) {
+	s.mu.Lock()
+	if s.clients[c.name] == c {
+		delete(s.clients, c.name)
+	}
+	s.mu.Unlock()
+}
+
+// setupTunnelWithRetry 建立一条隧道监听：首次同步尝试，失败后在后台按指数退避重试，
+// 直到成功或客户端断开。单次监听失败不能直接放弃，否则该隧道会一直不可用。
+func (s *Server) setupTunnelWithRetry(c *Client, t protocol.Tunnel) {
+	err := s.setupTunnel(c, t)
+	if err == nil {
+		return
+	}
+	logging.Errorf("客户端 %q 隧道 %s 设置失败，将在后台重试: %v", c.name, t.Name, err)
+	go func() {
+		delay := time.Second
+		for {
+			select {
+			case <-c.Done():
+				return
+			case <-time.After(delay):
+			}
+			err := s.setupTunnel(c, t)
+			if err == nil {
+				return
+			}
+			logging.Warnf("客户端 %q 隧道 %s 重试失败: %v", c.name, t.Name, err)
+			if delay < 30*time.Second {
+				delay *= 2
+			}
+		}
+	}()
 }
 
 // lookupClient 按名称查找客户端。
@@ -274,6 +334,13 @@ func (s *Server) clientReadLoop(c *Client) {
 func (s *Server) setupTunnel(c *Client, t protocol.Tunnel) error {
 	c.tunnelsMu.Lock()
 	defer c.tunnelsMu.Unlock()
+	// 在锁内检查连接状态：teardownClient 也要拿这把锁，因此要么它先清空 map
+	// （此后不再创建监听器），要么本次创建的监听器会被它收走关闭，不会泄漏。
+	select {
+	case <-c.Done():
+		return fmt.Errorf("客户端已断开")
+	default:
+	}
 	if _, exists := c.tunnels[t.Name]; exists {
 		return fmt.Errorf("隧道名称重复: %s", t.Name)
 	}
@@ -313,7 +380,16 @@ func (s *Server) setupTunnel(c *Client, t protocol.Tunnel) error {
 }
 
 // teardownClient 关闭客户端的所有隧道监听器并排空待处理连接。
+// 幂等：并发调用会阻塞到第一轮清理完成（teardownDone 关闭），
+// 因此同名客户端重连时可以放心地同步等待旧连接的端口完全释放。
 func (s *Server) teardownClient(c *Client) {
+	c.teardownOnce.Do(func() {
+		defer close(c.teardownDone)
+		s.teardownClientOnce(c)
+	})
+}
+
+func (s *Server) teardownClientOnce(c *Client) {
 	c.tunnelsMu.Lock()
 	tunnels := make([]*Tunnel, 0, len(c.tunnels))
 	for _, t := range c.tunnels {

@@ -27,7 +27,10 @@ func (s *Server) udpReadLoop(c *Client, t *Tunnel) {
 			// 客户端中继尚未就绪，丢弃该报文。
 			continue
 		}
-		if err := protocol.WriteFrame(relay, protocol.KindUDP, payload); err != nil {
+		relay.SetWriteDeadline(time.Now().Add(udpRelayWriteTimeout))
+		err = protocol.WriteFrame(relay, protocol.KindUDP, payload)
+		relay.SetWriteDeadline(time.Time{})
+		if err != nil {
 			t.dropRelay(relay)
 			return
 		}

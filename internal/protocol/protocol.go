@@ -161,14 +161,18 @@ func DecodeUDP(payload []byte) (sessionID uint32, data []byte, err error) {
 // ControlConn 包装一条控制连接：提供线程安全的发送、心跳保活与
 // 活跃度检测（双方周期性发送 heartbeat，超时未收到任何帧即判定断开）。
 type ControlConn struct {
-	conn      net.Conn
-	writeMu   sync.Mutex
-	lastRead  atomic.Int64 // 最近一次收到帧的时间（unix nano）
-	interval  time.Duration
-	timeout   time.Duration
-	closed    atomic.Bool
-	closeOnce sync.Once
-	done      chan struct{}
+	conn     net.Conn
+	writeMu  sync.Mutex
+	lastRead atomic.Int64 // 最近一次收到帧的时间（unix nano）
+	interval time.Duration
+	timeout  time.Duration
+	// writeTimeout 限制单次控制消息写入的最长时间。对端失联（链路静默丢包）时
+	// Write 可能长期阻塞；不设上限会让 KeepAlive 卡死在 Send 里，永远走不到
+	// 超时判定，连接就此僵死、无法重连。
+	writeTimeout time.Duration
+	closed       atomic.Bool
+	closeOnce    sync.Once
+	done         chan struct{}
 }
 
 // NewControlConn 创建控制连接包装器。interval 或 timeout 非正数时使用安全默认值。
@@ -180,10 +184,11 @@ func NewControlConn(conn net.Conn, interval, timeout time.Duration) *ControlConn
 		timeout = 3 * interval
 	}
 	c := &ControlConn{
-		conn:     conn,
-		interval: interval,
-		timeout:  timeout,
-		done:     make(chan struct{}),
+		conn:         conn,
+		interval:     interval,
+		timeout:      timeout,
+		writeTimeout: timeout,
+		done:         make(chan struct{}),
 	}
 	c.lastRead.Store(time.Now().UnixNano())
 	return c
@@ -202,7 +207,11 @@ func (c *ControlConn) Send(m *Message) error {
 	}
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	return WriteControl(c.conn, m)
+	// 写超时防止对端失联时 Send 永久阻塞（见 writeTimeout 注释）。
+	_ = c.conn.SetWriteDeadline(time.Now().Add(c.writeTimeout))
+	err := WriteControl(c.conn, m)
+	_ = c.conn.SetWriteDeadline(time.Time{})
+	return err
 }
 
 // RawConn 返回底层网络连接（供读循环直接读取）。
