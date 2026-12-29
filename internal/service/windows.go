@@ -129,8 +129,8 @@ func (m *winManager) Install() error {
 	// args 逐段交给 mgr.CreateService（内部用 windows.EscapeArg 转义），
 	// 路径含空格安全；切勿手动 strconv.Quote。
 	s, err := mm.CreateService(m.opts.Name, binPath, mgr.Config{
-		DisplayName: "nptunnel " + string(m.opts.Role),
-		Description: fmt.Sprintf("nptunnel 内网穿透%s（%s）", roleDesc(m.opts.Role), m.opts.Name),
+		DisplayName: BinaryName(m.opts.Role),
+		Description: fmt.Sprintf("%s 内网穿透%s（%s）", BinaryName(m.opts.Role), roleDesc(m.opts.Role), m.opts.Name),
 		StartType:   mgr.StartAutomatic,
 	},
 		"service", "run",
@@ -344,7 +344,7 @@ func (h *handler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- svc.S
 	errCh := make(chan error, 1)
 	go func() { errCh <- p.run() }()
 	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
-	logging.Infof("nptunnel %s 服务已启动", h.opts.Role)
+	logging.Infof("%s 服务已启动", BinaryName(h.opts.Role))
 
 	for {
 		select {
@@ -360,7 +360,7 @@ func (h *handler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- svc.S
 					logging.Errorf("角色退出异常: %v", err)
 					return false, 1
 				}
-				logging.Infof("nptunnel %s 服务已停止", h.opts.Role)
+				logging.Infof("%s 服务已停止", BinaryName(h.opts.Role))
 				return false, 0
 			default:
 				// 忽略其它控制请求
@@ -369,7 +369,7 @@ func (h *handler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- svc.S
 			// 角色自行退出（如客户端认证失败）-> 非零退出码让 SCM / 恢复策略感知
 			s <- svc.Status{State: svc.Stopped}
 			if err != nil {
-				logging.Errorf("nptunnel %s 进程异常退出: %v", h.opts.Role, err)
+				logging.Errorf("%s 进程异常退出: %v", BinaryName(h.opts.Role), err)
 				return false, 1
 			}
 			return false, 0

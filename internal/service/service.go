@@ -22,7 +22,7 @@ const (
 var ErrUnsupported = errors.New("当前平台不支持服务模式（仅支持 Linux / Windows）")
 // Options 是 service 子命令的通用入参。
 type Options struct {
-	Name       string // 服务名，空则默认 nptunnel-<role>
+	Name       string // 服务名，空则默认与二进制同名（nptunnels / nptunnelc）
 	Role       Role
 	ConfigPath string // 配置文件；空则用平台默认路径，install 时缺失会自动生成
 	LogFile    string // 日志文件（仅 Windows 服务模式有意义，空则用默认）
@@ -49,8 +49,19 @@ type Manager interface {
 	Status() (*Status, error)
 }
 
+// BinaryName 返回角色对应的二进制名（也是默认服务名）。
+func BinaryName(role Role) string {
+	switch role {
+	case RoleServer:
+		return "nptunnels"
+	case RoleClient:
+		return "nptunnelc"
+	}
+	return "nptunnel-" + string(role)
+}
+
 // DefaultName 返回角色的默认服务名。
-func DefaultName(role Role) string { return "nptunnel-" + string(role) }
+func DefaultName(role Role) string { return BinaryName(role) }
 
 // roleDesc 返回角色的中文描述。
 func roleDesc(role Role) string {

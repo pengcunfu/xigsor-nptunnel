@@ -30,7 +30,7 @@ func TestRunDispatch(t *testing.T) {
 }
 
 func TestBinNames(t *testing.T) {
-	if got := binName(service.RoleServer); got != "nptunnel-server" {
+	if got := binName(service.RoleServer); got != "nptunnels" {
 		t.Errorf("binName(server) = %q", got)
 	}
 	if got := defaultConfigFile(service.RoleServer); got != "server.toml" {

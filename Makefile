@@ -39,10 +39,11 @@ else
   DEPLOY_DRY   = DEPLOY_DRY_RUN=true $(PYTHON) scripts/deploy_server.py
 endif
 
-BINARY     := nptunnel
+SERVER_NAME := nptunnels
+CLIENT_NAME := nptunnelc
 LDFLAGS    := -s -w
-PKG_SERVER := ./cmd/nptunnel-server
-PKG_CLIENT := ./cmd/nptunnel-client
+PKG_SERVER := ./cmd/nptunnels
+PKG_CLIENT := ./cmd/nptunnelc
 
 # Windows 下二进制带 .exe 后缀（Git Bash 中 OS=Windows_NT）
 ifeq ($(OS),Windows_NT)
@@ -50,8 +51,8 @@ EXE := .exe
 else
 EXE :=
 endif
-SERVER_BIN := $(DIST)/$(BINARY)-server$(EXE)
-CLIENT_BIN := $(DIST)/$(BINARY)-client$(EXE)
+SERVER_BIN := $(DIST)/$(SERVER_NAME)$(EXE)
+CLIENT_BIN := $(DIST)/$(CLIENT_NAME)$(EXE)
 
 # 前台运行 / 服务目标使用的配置文件，可用 CONFIG=... 覆盖
 CONFIG        ?= server.toml
@@ -148,8 +149,8 @@ cross-linux: export GOOS        := linux
 cross-linux: export GOARCH      := amd64
 cross-linux:
 	@$(MKDIR_DIST)
-	cd "$(ROOT)" && go build -trimpath -ldflags="$(LDFLAGS)" -o "$(DIST)/$(BINARY)-server-linux-amd64" $(PKG_SERVER)
-	cd "$(ROOT)" && go build -trimpath -ldflags="$(LDFLAGS)" -o "$(DIST)/$(BINARY)-client-linux-amd64" $(PKG_CLIENT)
+	cd "$(ROOT)" && go build -trimpath -ldflags="$(LDFLAGS)" -o "$(DIST)/$(SERVER_NAME)-linux-amd64" $(PKG_SERVER)
+	cd "$(ROOT)" && go build -trimpath -ldflags="$(LDFLAGS)" -o "$(DIST)/$(CLIENT_NAME)-linux-amd64" $(PKG_CLIENT)
 
 # 交叉编译：Linux arm64
 cross-linux-arm64: export CGO_ENABLED := 0
@@ -157,8 +158,8 @@ cross-linux-arm64: export GOOS        := linux
 cross-linux-arm64: export GOARCH      := arm64
 cross-linux-arm64:
 	@$(MKDIR_DIST)
-	cd "$(ROOT)" && go build -trimpath -ldflags="$(LDFLAGS)" -o "$(DIST)/$(BINARY)-server-linux-arm64" $(PKG_SERVER)
-	cd "$(ROOT)" && go build -trimpath -ldflags="$(LDFLAGS)" -o "$(DIST)/$(BINARY)-client-linux-arm64" $(PKG_CLIENT)
+	cd "$(ROOT)" && go build -trimpath -ldflags="$(LDFLAGS)" -o "$(DIST)/$(SERVER_NAME)-linux-arm64" $(PKG_SERVER)
+	cd "$(ROOT)" && go build -trimpath -ldflags="$(LDFLAGS)" -o "$(DIST)/$(CLIENT_NAME)-linux-arm64" $(PKG_CLIENT)
 
 # 整理 go.mod / go.sum（服务模式引入了 golang.org/x/sys）
 tidy:

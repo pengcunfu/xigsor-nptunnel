@@ -4,7 +4,7 @@
 nptunnel 服务端一键部署脚本（SSH 密码认证部署到远程 Linux，供测试使用）
 
 流程：
-  1. 本地交叉编译 Linux 服务端二进制 nptunnel-server（GOOS=linux）
+  1. 本地交叉编译 Linux 服务端二进制 nptunnels（GOOS=linux）
   2. 通过 SSH（IP/用户名/密码）连接远程主机
   3. SFTP 上传二进制与 server.toml 配置（TOML 格式）
   4. root + systemd 环境 -> 安装为 systemd 服务并启动
@@ -173,9 +173,9 @@ def get_settings():
 # 步骤 1：交叉编译 Linux 服务端二进制
 # ---------------------------------------------------------------------------
 def build_binary(arch, binary_path):
-    log(f"==> 交叉编译服务端 nptunnel-server (linux/{arch}) ...")
+    log(f"==> 交叉编译服务端 nptunnels (linux/{arch}) ...")
     env = dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH=arch)
-    cmd = ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", binary_path, "./cmd/nptunnel-server"]
+    cmd = ["go", "build", "-trimpath", "-ldflags=-s -w", "-o", binary_path, "./cmd/nptunnels"]
     log("     " + " ".join(cmd))
     r = subprocess.run(cmd, env=env, cwd=REPO_ROOT, capture_output=True, text=True)
     if r.returncode != 0:
@@ -309,7 +309,7 @@ def remote_config(ssh, conf_path):
 
 def start_nohup(ssh, bin_path, conf_path, workdir):
     log("==> 使用 nohup 后台启动（非 root / 无 systemd 环境）")
-    run_remote(ssh, "pkill -f 'nptunnel-server' || true", quiet=True)
+    run_remote(ssh, "pkill -f 'nptunnels' || true", quiet=True)
     time.sleep(1)
     cmd = (
         f"cd {workdir} && nohup {bin_path} -c {conf_path} "
@@ -322,7 +322,7 @@ def start_nohup(ssh, bin_path, conf_path, workdir):
 def start_systemd(ssh, bin_path, conf_path):
     log("==> 安装并启动 systemd 服务")
     unit = f"""[Unit]
-Description=nptunnel server (内网穿透服务端)
+Description=nptunnels (内网穿透服务端)
 After=network.target
 
 [Service]
@@ -334,7 +334,7 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 """
-    unit_path = "/etc/systemd/system/nptunnel.service"
+    unit_path = "/etc/systemd/system/nptunnels.service"
     # 通过 stdin 写入 unit 文件，避免 shell 转义问题
     stdin, stdout, stderr = ssh.exec_command(f"cat > {unit_path}", timeout=15)
     stdin.write(unit)
@@ -344,18 +344,18 @@ WantedBy=multi-user.target
         log("   写入 unit 文件失败：" + stderr.read().decode("utf-8", "replace"))
         return False
     # enable 开机自启；restart 确保已运行的旧进程也加载新二进制/新配置
-    run_remote(ssh, "systemctl daemon-reload && systemctl enable nptunnel && systemctl restart nptunnel")
+    run_remote(ssh, "systemctl daemon-reload && systemctl enable nptunnels && systemctl restart nptunnels")
     time.sleep(2)
     return True
 
 
 def verify(ssh, ports):
     log("==> 校验部署结果")
-    _, out = run_remote(ssh, "pgrep -af 'nptunnel-server' || true", quiet=True)
+    _, out = run_remote(ssh, "pgrep -af 'nptunnels' || true", quiet=True)
     if out:
         log("   进程：\n   " + out.replace("\n", "\n   "))
     else:
-        log("   [警告] 未发现 nptunnel-server 进程！")
+        log("   [警告] 未发现 nptunnels 进程！")
     for port in ports:
         _, out = run_remote(
             ssh,
@@ -406,7 +406,7 @@ def main():
     try:
         if not local_bin:
             os.makedirs(DIST_DIR, exist_ok=True)
-            built_bin = os.path.join(DIST_DIR, f"nptunnel-server-linux-{cfg['arch']}")
+            built_bin = os.path.join(DIST_DIR, f"nptunnels-linux-{cfg['arch']}")
             build_binary(cfg["arch"], built_bin)
             log(f"==> 交叉编译产物保留在 {built_bin}（dist/ 目录）")
         else:
@@ -420,7 +420,7 @@ def main():
 
             bin_dir = cfg["install_dir"] or ("/usr/local/bin" if root else f"{home}/nptunnel")
             conf_dir = cfg["config_dir"] or ("/etc/nptunnel" if root else f"{home}/nptunnel")
-            remote_bin = f"{bin_dir}/nptunnel-server"
+            remote_bin = f"{bin_dir}/nptunnels"
             remote_conf = f"{conf_dir}/server.toml"
 
             # 复用远端已有 token 与 web_* 配置，避免重部署导致客户端失联 / 面板配置丢失
@@ -468,7 +468,7 @@ def main():
     log("")
     log("客户端配置 client.toml 参考：")
     log(f'  {{ "server_addr": "{host}", "server_port": {bind_port}, "token": "{final_token}", ... }}')
-    log("  本机运行客户端：go run ./cmd/nptunnel-client -c client.toml")
+    log("  本机运行客户端：go run ./cmd/nptunnelc -c client.toml")
     return 0
 
 

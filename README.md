@@ -2,12 +2,12 @@
 
 一个用 Go 编写的**轻量级内网穿透工具**（TCP / UDP 转发），功能类似 frp，但更轻量、更简单——**仅依赖 golang.org/x/sys**（用于 Windows 服务）与 **go-toml**（TOML 配置解析），核心转发逻辑仍为纯标准库。
 
-从 v0.4.0 起，**服务端与客户端拆分为两个独立二进制**：`nptunnel-server` 使用服务端配置 `server.toml`，`nptunnel-client` 使用客户端配置 `client.toml`，职责单一、互不耦合。配置文件使用 **TOML** 格式。
+从 v0.4.0 起，**服务端与客户端拆分为两个独立二进制**：`nptunnels` 使用服务端配置 `server.toml`，`nptunnelc` 使用客户端配置 `client.toml`，职责单一、互不耦合。配置文件使用 **TOML** 格式。
 
 ## 特性
 
 - **轻量高效**：几乎纯标准库实现（唯一依赖 golang.org/x/sys 用于 Windows 服务）
-- **拆分式二进制**：`nptunnel-server` / `nptunnel-client` 两个独立二进制，各自读取自己的配置（`server.toml` / `client.toml`），按需部署、互不携带
+- **拆分式二进制**：`nptunnels` / `nptunnelc` 两个独立二进制，各自读取自己的配置（`server.toml` / `client.toml`），按需部署、互不携带
 - **服务模式**：两个二进制各自内置 `service` 子命令（角色已固定，无需 `--role`），支持安装 / 卸载 / 启动 / 停止 / 重启 / 状态查询（Linux systemd / Windows 服务）
 - **Web 监控面板**：服务端与客户端各内置监控面板，实时查看隧道流量 / 连接状态，表单化编辑配置并一键重启
 - **TCP 转发**：任意 TCP 服务穿透（SSH、RDP、HTTP、数据库等）
@@ -22,12 +22,12 @@
 ## 架构
 
 ```
-公网用户 ──> [nptunnel-server] ──控制/数据连接──> [nptunnel-client] ──> 内网服务
+公网用户 ──> [nptunnels] ──控制/数据连接──> [nptunnelc] ──> 内网服务
              (公网 IP 机器, server.toml)            (内网机器, client.toml)
 ```
 
-- **服务端**（`nptunnel-server`）：部署在具有公网 IP 的机器上，为每个隧道监听公网端口，使用 `server.toml`。
-- **客户端**（`nptunnel-client`）：部署在内网机器上，连接服务端并注册隧道，将公网流量转发到本地服务，使用 `client.toml`。
+- **服务端**（`nptunnels`）：部署在具有公网 IP 的机器上，为每个隧道监听公网端口，使用 `server.toml`。
+- **客户端**（`nptunnelc`）：部署在内网机器上，连接服务端并注册隧道，将公网流量转发到本地服务，使用 `client.toml`。
 
 ## 快速开始
 
@@ -37,8 +37,8 @@
 # Windows
 scripts\build.bat
 # 或直接：
-go build -trimpath -ldflags="-s -w" -o dist/nptunnel-server.exe ./cmd/nptunnel-server
-go build -trimpath -ldflags="-s -w" -o dist/nptunnel-client.exe ./cmd/nptunnel-client
+go build -trimpath -ldflags="-s -w" -o dist/nptunnels.exe ./cmd/nptunnels
+go build -trimpath -ldflags="-s -w" -o dist/nptunnelc.exe ./cmd/nptunnelc
 
 # 在仓库根目录执行（Linux / macOS / Git Bash / PowerShell / cmd 均可）
 make build                  # 等价于 make server client，产物在 dist/
@@ -105,21 +105,21 @@ remote_port = 5353
 
 ```bash
 # 公网服务器上启动服务端（默认读取当前目录 server.toml）
-./nptunnel-server
+./nptunnels
 # 或指定配置文件
-./nptunnel-server -c /etc/nptunnel/server.toml
+./nptunnels -c /etc/nptunnel/server.toml
 
 # 内网机器上启动客户端（默认读取当前目录 client.toml）
-./nptunnel-client
+./nptunnelc
 # 或指定配置文件
-./nptunnel-client -c client.toml
+./nptunnelc -c client.toml
 ```
 
 启动后，公网用户通过 `服务器IP:2222` 即可访问内网机器的 SSH（22 端口），通过 `服务器IP:5353` 可访问内网的 DNS 服务（53 端口）。
 
 ### 4. 一键部署服务端到远程 Linux（测试用）
 
-`scripts/deploy_server.py` 通过 SSH 密码认证把**服务端二进制 `nptunnel-server`** 部署到远程 Linux，自动完成交叉编译、上传、启动与校验（交叉编译产物保留在 `dist/`）。**配置读取 `scripts/.env` 文件**（模板见 `scripts/.env.example`，`.env` 不会提交到 git）：
+`scripts/deploy_server.py` 通过 SSH 密码认证把**服务端二进制 `nptunnels`** 部署到远程 Linux，自动完成交叉编译、上传、启动与校验（交叉编译产物保留在 `dist/`）。**配置读取 `scripts/.env` 文件**（模板见 `scripts/.env.example`，`.env` 不会提交到 git）：
 
 ```bash
 # 依赖：Python 3.8+ 与 paramiko
@@ -146,7 +146,7 @@ python scripts/deploy_server.py
 | `DEPLOY_NO_SYSTEMD` | 否 | `true` 强制 nohup 启动 |
 | `DEPLOY_DRY_RUN` | 否 | `true` 仅打印部署计划 |
 
-- 部署位置：root + systemd 环境安装为 `nptunnel` 服务（开机自启）；否则 `nohup` 后台运行于 `~/nptunnel/`。
+- 部署位置：root + systemd 环境安装为 `nptunnels` 服务（开机自启）；否则 `nohup` 后台运行于 `~/nptunnel/`。
 - 未指定 token 时自动生成强随机令牌，部署完成后会打印，供配置客户端使用。
 - 已设置的环境变量优先级高于 `.env`（如 `export DEPLOY_PASSWORD=xxx` 后运行）。
 
@@ -155,20 +155,20 @@ python scripts/deploy_server.py
 两个二进制都内置服务模式，把**各自的固定角色**注册为系统服务，开机自启，由系统守护进程（systemd / SCM）管理崩溃重启。角色已由二进制决定，因此不再需要 `--role` 选项。
 
 ```bash
-# 服务端（nptunnel-server）：
-nptunnel-server service install    [--config <路径>] [--name <服务名>] [--start] [--force]
-nptunnel-server service uninstall  [--config <路径>] [--name <服务名>]
-nptunnel-server service start|stop|restart [--config <路径>] [--name <服务名>]
-nptunnel-server service status     [--config <路径>] [--name <服务名>]
-nptunnel-server service run        [--config <路径>] [--name <服务名>]
+# 服务端（nptunnels）：
+nptunnels service install    [--config <路径>] [--name <服务名>] [--start] [--force]
+nptunnels service uninstall  [--config <路径>] [--name <服务名>]
+nptunnels service start|stop|restart [--config <路径>] [--name <服务名>]
+nptunnels service status     [--config <路径>] [--name <服务名>]
+nptunnels service run        [--config <路径>] [--name <服务名>]
 
-# 客户端（nptunnel-client）：命令完全相同，只是角色固定为客户端。
+# 客户端（nptunnelc）：命令完全相同，只是角色固定为客户端。
 ```
 
-- **Linux**：安装为 systemd 服务（root 用系统级单元 `/etc/systemd/system/`，非 root 用用户级单元 `~/.config/systemd/user/`），日志进 journald（`journalctl -u nptunnel-server -f`）。
-- **Windows**：安装为 SCM 服务（**需要管理员权限**），日志写入 `%ProgramData%\nptunnel\logs\nptunnel-<role>.log`。
+- **Linux**：安装为 systemd 服务（root 用系统级单元 `/etc/systemd/system/`，非 root 用用户级单元 `~/.config/systemd/user/`），日志进 journald（`journalctl -u nptunnels -f`）。
+- **Windows**：安装为 SCM 服务（**需要管理员权限**），日志写入 `%ProgramData%\nptunnel\logs\nptunnels.log`（客户端为 `nptunnelc.log`）。
 
-默认服务名 `nptunnel-server` / `nptunnel-client`；默认配置路径：Linux root `/etc/nptunnel/<role>.toml`、非 root `~/nptunnel/<role>.toml`、Windows `<程序所在目录>\<role>.toml`（配置与二进制同目录，便于整体拷贝部署）。
+默认服务名 `nptunnels` / `nptunnelc`；默认配置路径：Linux root `/etc/nptunnel/<role>.toml`、非 root `~/nptunnel/<role>.toml`、Windows `<程序所在目录>\<role>.toml`（配置与二进制同目录，便于整体拷贝部署）。
 
 `install` 时若配置文件不存在会自动生成：
 
@@ -185,24 +185,24 @@ nptunnel-server service run        [--config <路径>] [--name <服务名>]
 **Windows 验证清单（管理员 PowerShell）**：
 
 ```powershell
-.\nptunnel-server.exe service install          # 自动生成 <程序所在目录>\server.toml + token
-sc query nptunnel-server                       # RUNNING / AUTO_START
-.\nptunnel-server.exe service status
-.\nptunnel-server.exe service restart
-Get-Content "$env:ProgramData\nptunnel\logs\nptunnel-server.log"
-.\nptunnel-server.exe service stop
-.\nptunnel-server.exe service uninstall
+.\nptunnels.exe service install          # 自动生成 <程序所在目录>\server.toml + token
+sc query nptunnels                       # RUNNING / AUTO_START
+.\nptunnels.exe service status
+.\nptunnels.exe service restart
+Get-Content "$env:ProgramData\nptunnel\logs\nptunnels.log"
+.\nptunnels.exe service stop
+.\nptunnels.exe service uninstall
 ```
 
 **Linux 验证清单**：
 
 ```bash
-sudo ./nptunnel-server service install         # 自动生成 /etc/nptunnel/server.toml + token
-systemctl status nptunnel-server && journalctl -u nptunnel-server -f
-sudo ./nptunnel-server service restart
-sudo ./nptunnel-server service stop
-sudo ./nptunnel-server service uninstall
-# 非 root 客户端：./nptunnel-client service install && systemctl --user status nptunnel-client
+sudo ./nptunnels service install         # 自动生成 /etc/nptunnel/server.toml + token
+systemctl status nptunnels && journalctl -u nptunnels -f
+sudo ./nptunnels service restart
+sudo ./nptunnels service stop
+sudo ./nptunnels service uninstall
+# 非 root 客户端：./nptunnelc service install && systemctl --user status nptunnelc
 ```
 
 ## 监控面板（Web 面板）
@@ -282,8 +282,8 @@ go test ./...
 ```
 nptunnel/
 ├── cmd/
-│   ├── nptunnel-server/           # 服务端二进制入口（固定角色，读 server.toml）
-│   └── nptunnel-client/           # 客户端二进制入口（固定角色，读 client.toml）
+│   ├── nptunnels/           # 服务端二进制入口（固定角色，读 server.toml）
+│   └── nptunnelc/           # 客户端二进制入口（固定角色，读 client.toml）
 ├── internal/
 │   ├── cli/                       # 两个二进制的共享命令行入口（角色固定、无 --role）
 │   ├── protocol/                  # 通信协议（帧格式、消息类型、心跳、双向管道）
@@ -313,10 +313,10 @@ nptunnel/
 ## 更新日志
 
 ### v0.4.0 (2026-08-28)
-- **拆分二进制**：服务端与客户端从单一 `nptunnel` 二进制拆分为 `nptunnel-server` / `nptunnel-client` 两个独立二进制，各自只读自己的配置（`server.toml` / `client.toml`）
+- **拆分二进制**：服务端与客户端从单一 `nptunnel` 二进制拆分为 `nptunnels` / `nptunnelc` 两个独立二进制，各自只读自己的配置（`server.toml` / `client.toml`）
 - 移除统一配置 `nptunnel.json`、双击自动选角色与 Web 初始配置向导（`setup` 子命令），清理对应代码与示例
 - `service` 子命令不再需要 `--role`（角色由二进制固定）；systemd 单元 `ExecStart` 直接指向独立二进制
-- 项目结构改为 `cmd/nptunnel-server`、`cmd/nptunnel-client` 双入口，新增共享 `internal/cli` 命令行包
+- 项目结构改为 `cmd/nptunnels`、`cmd/nptunnelc` 双入口，新增共享 `internal/cli` 命令行包
 - 编译产物统一输出到 `dist/`；构建与部署脚本（`build.bat` / `Makefile` / `deploy_server.py` / `.env.example`）集中到 `scripts/`
 - 配置文件改用 **TOML** 格式（`server.toml` / `client.toml`，引入 go-toml 依赖）；监控面板表单仍以 JSON 交互
 

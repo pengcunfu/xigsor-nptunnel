@@ -17,11 +17,11 @@ import (
 )
 
 func TestSystemdUnitContent(t *testing.T) {
-	unit := systemdUnit(RoleServer, "/usr/local/bin/nptunnel-server", "/etc/nptunnel/server.toml")
+	unit := systemdUnit(RoleServer, "/usr/local/bin/nptunnels", "/etc/nptunnel/server.toml")
 	for _, want := range []string{
-		"Description=nptunnel server (内网穿透服务端)",
+		"Description=nptunnels (内网穿透服务端)",
 		"After=network.target",
-		"ExecStart=/usr/local/bin/nptunnel-server -c /etc/nptunnel/server.toml",
+		"ExecStart=/usr/local/bin/nptunnels -c /etc/nptunnel/server.toml",
 		"Restart=always",
 		"RestartSec=3",
 		"WantedBy=multi-user.target",
@@ -30,8 +30,8 @@ func TestSystemdUnitContent(t *testing.T) {
 			t.Errorf("unit 缺少 %q:\n%s", want, unit)
 		}
 	}
-	cli := systemdUnit(RoleClient, "/usr/bin/nptunnel-client", "/home/u/nptunnel/client.toml")
-	if !strings.Contains(cli, "ExecStart=/usr/bin/nptunnel-client -c /home/u/nptunnel/client.toml") {
+	cli := systemdUnit(RoleClient, "/usr/bin/nptunnelc", "/home/u/nptunnel/client.toml")
+	if !strings.Contains(cli, "ExecStart=/usr/bin/nptunnelc -c /home/u/nptunnel/client.toml") {
 		t.Errorf("client unit ExecStart 错误:\n%s", cli)
 	}
 	if strings.Contains(cli, "服务端") {

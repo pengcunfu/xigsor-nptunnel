@@ -54,7 +54,7 @@ func defaultLogPath(opts Options) string {
 	}
 	home, _ := os.UserHomeDir()
 	_, logDir := defaultDirs(home, false, true)
-	return filepath.Join(logDir, "nptunnel-"+string(opts.Role)+".log")
+	return filepath.Join(logDir, BinaryName(opts.Role)+".log")
 }
 
 // currentIsWindows 报告当前是否 Windows 平台。

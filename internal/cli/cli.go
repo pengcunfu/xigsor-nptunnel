@@ -1,4 +1,4 @@
-// Package cli 提供 nptunnel-server / nptunnel-client 两个独立二进制的命令行入口。
+// Package cli 提供 nptunnels / nptunnelc 两个独立二进制的命令行入口。
 //
 // 拆分后每个二进制只负责一个固定角色：服务端二进制使用服务端配置 server.toml，
 // 客户端二进制使用客户端配置 client.toml，不再有统一配置与
@@ -44,7 +44,7 @@ func Run(role service.Role, args []string) int {
 
 // binName 返回二进制名称（用于帮助文本与版本输出）。
 func binName(role service.Role) string {
-	return "nptunnel-" + string(role)
+	return service.BinaryName(role)
 }
 
 // defaultConfigFile 返回角色的默认配置文件（服务端 server.toml / 客户端 client.toml）。

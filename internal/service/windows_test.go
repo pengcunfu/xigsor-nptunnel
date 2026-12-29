@@ -18,7 +18,7 @@ import (
 // 不依赖真实 SCM，是最有价值的服务生命周期测试。
 func TestHandlerExecute(t *testing.T) {
 	logPath := filepath.Join(t.TempDir(), "srv.log")
-	opts := Options{Name: "nptunnel-server", Role: RoleServer, ConfigPath: "unused", LogFile: logPath}
+	opts := Options{Name: "nptunnels", Role: RoleServer, ConfigPath: "unused", LogFile: logPath}
 
 	stopped := make(chan struct{})
 	var stopOnce sync.Once
@@ -68,7 +68,7 @@ func TestHandlerExecute(t *testing.T) {
 
 // TestHandlerExecuteAuthFail 角色加载失败时应立即以非零退出码返回。
 func TestHandlerExecuteRoleLoadFail(t *testing.T) {
-	opts := Options{Name: "nptunnel-server", Role: RoleServer, LogFile: filepath.Join(t.TempDir(), "x.log")}
+	opts := Options{Name: "nptunnels", Role: RoleServer, LogFile: filepath.Join(t.TempDir(), "x.log")}
 	h := &handler{
 		opts: opts,
 		load: func(role Role, cfgPath string) (*roleProc, error) {
